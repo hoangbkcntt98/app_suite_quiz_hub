@@ -1,0 +1,147 @@
+services:
+  postgres:
+    profiles: [local-db]
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-app_suite_db}
+      POSTGRES_USER: ${POSTGRES_USER:-app_suite}
+      # Compose interpolates this even when the profile is disabled.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  manga-web:
+    build:
+      context: ./manga-web
+      args:
+        NEXT_PUBLIC_MANGA_BASE_PATH: ${NEXT_PUBLIC_MANGA_BASE_PATH:-}
+        NEXT_PUBLIC_MANGA_WEB_URL: ${NEXT_PUBLIC_MANGA_WEB_URL:-}
+        NEXT_PUBLIC_LIFEQUEST_URL: ${NEXT_PUBLIC_LIFEQUEST_URL:-}
+        NEXT_PUBLIC_JAPANESE_LAB_URL: ${NEXT_PUBLIC_JAPANESE_LAB_URL:-}
+        NEXT_PUBLIC_BATCH_JOB_MANAGEMENT_URL: ${NEXT_PUBLIC_BATCH_JOB_MANAGEMENT_URL:-}
+    restart: unless-stopped
+    env_file:
+      - ./manga-web/.env.local
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      MANGA_IMAGE_STORAGE: /home/opc/manga-storage
+      MANGA_CRAWLER_JOB: /app/jobs/manga_crawler_jobs.py
+      MANGA_CRAWLER_JOB_PYTHON: /usr/bin/python3
+      MANGA_CRAWLER_PYTHON: /usr/bin/python3
+    volumes:
+      - /home/opc/manga-storage:/home/opc/manga-storage
+      - ./batch-job-management/jobs/manga_crawler_jobs.py:/app/jobs/manga_crawler_jobs.py:ro
+      - ./batch-job-management/jobs/manga_crawler.py:/app/jobs/manga_crawler.py:ro
+      - ./manga-web/public/manga-web/images:/app/public/manga-web/images
+    ports:
+      - "127.0.0.1:3009:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+
+  japanese-lab:
+    build:
+      context: ./japanese-lab
+      args:
+        NEXT_PUBLIC_JAPANESE_LAB_BASE_PATH: ${NEXT_PUBLIC_JAPANESE_LAB_BASE_PATH:-}
+        NEXT_PUBLIC_MANGA_WEB_URL: ${NEXT_PUBLIC_MANGA_WEB_URL:-}
+    restart: unless-stopped
+    env_file:
+      - ./japanese-lab/.env
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+    volumes:
+      - type: bind
+        source: /var/www/web-data/outputs
+        target: /var/www/web-data/outputs
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:3011:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+
+  lifequest:
+    build:
+      context: ./lifequest
+      args:
+        NEXT_PUBLIC_LIFEQUEST_BASE_PATH: ${NEXT_PUBLIC_LIFEQUEST_BASE_PATH:-}
+        NEXT_PUBLIC_MANGA_WEB_URL: ${NEXT_PUBLIC_MANGA_WEB_URL:-}
+        NEXT_PUBLIC_JAPANESE_LAB_URL: ${NEXT_PUBLIC_JAPANESE_LAB_URL:-}
+        NEXT_PUBLIC_BATCH_JOB_MANAGEMENT_URL: ${NEXT_PUBLIC_BATCH_JOB_MANAGEMENT_URL:-}
+    restart: unless-stopped
+    env_file:
+      - ./lifequest/.env
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      LIFEQUEST_UPLOAD_ROOT: /app/uploads
+    volumes:
+      - ./lifequest/uploads:/app/uploads
+    ports:
+      - "127.0.0.1:3010:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+
+  batch-job-management:
+    build: ./batch-job-management
+    restart: unless-stopped
+    env_file:
+      - ./batch-job-management/.env
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      BATCH_JOB_WORKSPACE_ROOT: /app
+      BATCH_JOB_DB_SCHEMA: app_suite
+      BATCH_SUBTASK_DB_SCHEMA: app_suite
+    ports:
+      - "127.0.0.1:3008:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+
+  quiz-hub:
+    build:
+      context: ./quiz-hub
+      args:
+        NEXT_PUBLIC_QUIZ_HUB_BASE_PATH: ${NEXT_PUBLIC_QUIZ_HUB_BASE_PATH:-}
+    restart: unless-stopped
+    env_file:
+      - path: ./quiz-hub/.env
+        required: false
+    environment:
+      NEXT_PUBLIC_QUIZ_HUB_BASE_PATH: ${NEXT_PUBLIC_QUIZ_HUB_BASE_PATH:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - quiz_hub_data:/app/data
+    ports:
+      - "127.0.0.1:3012:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000'+(process.env.NEXT_PUBLIC_QUIZ_HUB_BASE_PATH||'')+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  postgres_data:
+  quiz_hub_data:
