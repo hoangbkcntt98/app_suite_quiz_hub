@@ -1,0 +1,4 @@
+# Include these directives inside the app suite's HTTPS server block.
+# Use the same realm for all apps on the domain and inherit it in locations.
+auth_basic "App Suite";
+auth_basic_user_file /etc/nginx/.app-suite.htpasswd;
