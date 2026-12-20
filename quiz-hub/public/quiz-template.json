@@ -1,0 +1,24 @@
+[
+  {
+    "topic": "AWS",
+    "level": "Cloud Practitioner",
+    "type": "single",
+    "question": "Which AWS service provides object storage?",
+    "answers": [
+      { "text": "Amazon S3", "correct": true, "note": "S3 stores data as objects in buckets." },
+      { "text": "Amazon EC2", "correct": false, "note": "EC2 provides virtual servers." },
+      { "text": "Amazon RDS", "correct": false, "note": "RDS provides managed relational databases." }
+    ]
+  },
+  {
+    "topic": "AWS",
+    "level": "Solutions Architect – Professional",
+    "type": "multiple",
+    "question": "Which services support shared file storage?",
+    "answers": [
+      { "text": "Amazon EFS", "correct": true, "note": "EFS provides an NFS file system." },
+      { "text": "Amazon CloudWatch", "correct": false, "note": "CloudWatch is a monitoring service." },
+      { "text": "Amazon FSx", "correct": true, "note": "FSx provides managed file systems." }
+    ]
+  }
+]
