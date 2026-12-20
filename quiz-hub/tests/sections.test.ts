@@ -96,9 +96,10 @@ test("SQLite upgrades an old schema, scopes section CRUD, and cascades only owne
       existingSchema.filter((entry) => entry.name !== "questions"));
     assert.ok(fixture.prepare("PRAGMA table_info(questions)").all().some(({ name }) => name === "notes"));
     assert.deepEqual(additions.map(({ type, name }) => [type, name]), [
+      ["index", "attempt_owner_idx"], ["table", "exam_attempts"], ["table", "exam_items"], ["table", "exams"],
       ["table", "level_sections"], ["index", "level_sections_name_idx"], ["index", "level_sections_scope_idx"],
       ["index", "question_levels_scope_idx"], ["table", "question_sections"], ["index", "question_sections_section_idx"],
-      ["index", "sqlite_autoindex_question_sections_1"],
+      ["index", "sqlite_autoindex_exam_items_1"], ["index", "sqlite_autoindex_question_sections_1"],
     ]);
     assert.deepEqual(data(...existingTables), existingData);
     await withDb(async ({ rows, tables }) => {

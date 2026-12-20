@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_EXAM_MINUTES, MAX_EXAM_QUESTIONS, MAX_POINT_UNITS } from "./exam-types";
 import {
   AI_PROVIDERS, CHAT_LANGUAGES, CHAT_HISTORY_TURNS, CHAT_REPLY_LIMIT, CHAT_USER_LIMIT, DIFFICULTIES,
   GRADE_BATCH_SIZE, MAX_ANSWERS, MAX_REVIEW_QUESTIONS, PLAY_COUNTS,
@@ -60,6 +61,21 @@ const chatMessages = z.array(z.discriminatedUnion("role", [
   });
 
 export const actionInput = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("examLibrary") }),
+  z.object({ action: z.literal("drawExam"), topicId: id.optional(), levelId: id.optional(),
+    count: z.number().int().min(1).max(MAX_EXAM_QUESTIONS) }),
+  z.object({ action: z.literal("createExam"), name: z.string().trim().min(1).max(120),
+    minutes: z.number().int().positive().max(MAX_EXAM_MINUTES).nullable(),
+    items: z.array(z.object({ id, section: z.string().trim().max(160), units: z.number().int().min(0).max(MAX_POINT_UNITS) }))
+      .min(1).max(MAX_EXAM_QUESTIONS).refine((items) => new Set(items.map((item) => item.id)).size === items.length,
+        "Each question can appear only once.") }),
+  z.object({ action: z.literal("startExam"), id, mode: z.enum(["test", "practice"]) }),
+  z.object({ action: z.literal("examAttempt"), id, command: z.discriminatedUnion("kind", [
+    z.object({ kind: z.enum(["open", "pause", "resume", "finish"]) }),
+    z.object({ kind: z.literal("go"), index: z.number().int().nonnegative() }),
+    z.object({ kind: z.literal("answer"), index: z.number().int().nonnegative(), selected: z.array(id).max(MAX_ANSWERS) }),
+    z.object({ kind: z.literal("flag"), index: z.number().int().nonnegative(), flagged: z.boolean() }),
+  ]) }),
   z.object({ action: z.literal("topic"), name: topicName }),
   z.object({ action: z.literal("updateTopic"), id, name: topicName }),
   z.object({ action: z.literal("level"), topicId: id, name: levelName }),

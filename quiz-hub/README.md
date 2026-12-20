@@ -69,6 +69,24 @@ In **Play**, select a level or certification with sections to choose a specific 
 **All sections** keeps the normal round behavior, including questions without section
 assignments. Review does not use sections.
 
+## Exams
+
+In **Exams > Create exam**, choose a topic/level or draw from the whole bank. Enter an
+exact question count (1–100). Preview the draw, name the exam and optionally enter a test
+duration in hours and minutes (zero means unlimited). Keep the suggested bank sections
+or group the questions into your own sections. Apply points to the whole exam or to one
+section, then override individual questions as needed. Points support two decimal places.
+Saving freezes the questions, answer keys, order and weights independently of the bank.
+
+Start **Test** to use the configured limit or **Practice** to work without a countdown.
+Answers, position and review flags are saved to the attempt. **Pause** freezes the clock;
+simply closing the page does not. **Your attempts** uses a browser cookie to reopen work
+and results. Flags belong to that attempt, not the shared Review deck.
+
+A submission or expired timer locks answers. The summary lists correct, incorrect
+(including unanswered), and flagged questions, with the weighted score. Select a
+question to inspect your selections, correct answers and notes, then choose **Back to summary**.
+
 ## Local checks
 
 From `quiz-hub`, run:

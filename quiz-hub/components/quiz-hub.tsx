@@ -4,10 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { DIFFICULTIES, PLAY_COUNTS, type Dashboard, type Difficulty, type LevelSection, type PlayOptions, type QuizQuestion } from "@/lib/types";
 import { BankPanel, ReviewPanel, TopicsPanel, type BankMode } from "./library";
 import { QuizSession } from "./session";
+import { ExamsPanel } from "./exams";
 import { api, countLabel, errorMessage, Field, Icon, labels, levelFilter, LevelSelect, Notice, validLevel, type DeleteTarget, type IconName } from "./ui";
 
 const tabs = [
   { id: "play", label: "Play", icon: "play" },
+  { id: "exams", label: "Exams", icon: "file" },
   { id: "topics", label: "Topics", icon: "topics" },
   { id: "bank", label: "Question Bank", icon: "bank" },
   { id: "review", label: "Review", icon: "bookmark" },
@@ -341,6 +343,7 @@ export function QuizHub() {
       {session ? <QuizSession initial={session} aiProviders={dashboard.aiProviders} aiDefaultProvider={dashboard.aiDefaultProvider}
         close={() => navigate(tab)} reviewDeck={() => navigate("review")} refresh={refresh} />
         : tab === "play" ? <PlayPanel dashboard={dashboard} loading={!loaded} start={start} navigate={navigate} openBank={openBank} />
+          : tab === "exams" ? <ExamsPanel topics={dashboard.topics} />
           : tab === "topics" ? <TopicsPanel topics={dashboard.topics} refresh={refresh} deletion={deletion}
             onChoose={(id, levelId) => openBank("create", id, levelId)}
             onManageQuestions={(id, levelId) => openBank("sections", id, levelId)} />

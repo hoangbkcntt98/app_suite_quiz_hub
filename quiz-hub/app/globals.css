@@ -371,6 +371,12 @@ label.answer-option:not(.locked-option):hover, .answer-option.selected-option { 
 .result-icon { display: grid; place-items: center; border-radius: 6px; width: 27px; height: 27px; }
 .score-question { display: block; color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }
 .score-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.exam-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.exam-row, .exam-bulk { border-top: 1px solid var(--line); padding-top: 14px; overflow-wrap: anywhere; }
+.exam-row > .button, .exam-bulk > .button { justify-self: start; }
+.exam-clock { justify-self: start; padding: 5px 12px; border-radius: 7px; color: var(--pine); background: var(--sage); }
+.exam-clock strong { font-variant-numeric: tabular-nums; }
+.exam-filters { margin-top: 12px; }
 
 @keyframes enter { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes flip-front { from { opacity: .55; transform: rotateY(-32deg); } to { opacity: 1; transform: rotateY(0); } }
@@ -391,7 +397,7 @@ label.answer-option:not(.locked-option):hover, .answer-option.selected-option { 
   .header-inner { display: flex; flex-direction: column; align-items: stretch; padding-block: 10px 7px; }
   .brand { align-self: start; font-size: 1.37rem; }
   .brand-symbol { width: 33px; height: 33px; border-radius: 8px; }
-  .main-nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+  .main-nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
   .main-nav button { padding: 6px 1px; gap: 4px; font-size: .69rem; line-height: 1.2; min-height: 36px; white-space: normal; }
   .main-nav svg { width: 13px; height: 13px; }
   .hero { grid-template-columns: 1fr; align-items: start; min-height: 0; border-radius: 15px; }

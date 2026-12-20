@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { aiSettings, chat, explain } from "../../../lib/ai";
+import { createExam, drawExam, examAttempt, examLibrary, startExam } from "../../../lib/exams";
 import {
   assignLevel, createLevel, createQuestion, createSection, createTopic, dashboard, deleteLevel, deleteQuestion, updateLevel, updateTopic,
   deleteSection, deleteTopic, grade, importQuestions, listQuestionSections, listSections, openQuestion, play, questionList,
@@ -12,6 +14,11 @@ export const dynamic = "force-dynamic";
 
 const headers = { "Cache-Control": "no-store" };
 const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
+const ownerCookie = "quiz_hub_exam_owner";
+
+function examOwner(request: Request) {
+  return request.headers.get("cookie")?.match(/(?:^|;\s*)quiz_hub_exam_owner=([0-9a-f-]{36})(?:;|$)/u)?.[1] ?? "";
+}
 
 function json(data: unknown, status = 200) {
   return Response.json(data, { status, headers });
@@ -67,6 +74,17 @@ export async function POST(request: Request) {
   try {
     const input = validate(actionInput, await jsonInput(request));
     switch (input.action) {
+      case "examLibrary": return json(await examLibrary(examOwner(request)));
+      case "drawExam": return json(await drawExam(input.count, input.topicId, input.levelId));
+      case "createExam": return json(await createExam(input.name, input.minutes, input.items), 201);
+      case "startExam": {
+        const owner = examOwner(request) || randomUUID();
+        const response = json(await startExam(input.id, input.mode, owner), 201);
+        const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+        response.headers.append("Set-Cookie", `${ownerCookie}=${owner}; Path=${process.env.NEXT_PUBLIC_QUIZ_HUB_BASE_PATH || "/"}; HttpOnly; SameSite=Strict; Max-Age=31536000${secure}`);
+        return response;
+      }
+      case "examAttempt": return json(await examAttempt(input.id, examOwner(request), input.command));
       case "topic": return json(await createTopic(input.name), 201);
       case "updateTopic": return json(await updateTopic(input.id, input.name));
       case "level": return json(await createLevel(input.topicId, input.name), 201);

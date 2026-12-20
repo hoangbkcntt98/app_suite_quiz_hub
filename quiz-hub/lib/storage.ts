@@ -5,7 +5,7 @@ import { Pool, type PoolClient } from "pg";
 
 type Tables = {
   topics: string; levels: string; sections: string; questions: string; questionLevels: string; questionSections: string;
-  answers: string; explanations: string;
+  answers: string; explanations: string; exams: string; examItems: string; attempts: string;
 };
 
 export type Db = {
@@ -24,6 +24,7 @@ const cache = globalThis as typeof globalThis & {
 const sqliteTables: Tables = {
   topics: "topics", levels: "topic_levels", sections: "level_sections", questions: "questions", questionLevels: "question_levels",
   questionSections: "question_sections", answers: "answers", explanations: "explanations",
+  exams: "exams", examItems: "exam_items", attempts: "exam_attempts",
 };
 
 function schemaSql(tables: Tables, postgres: boolean) {
@@ -83,6 +84,21 @@ function schemaSql(tables: Tables, postgres: boolean) {
       model TEXT NOT NULL, text TEXT NOT NULL,
       PRIMARY KEY(question_id, model)
     ) ${strict};
+    CREATE TABLE IF NOT EXISTS ${tables.exams} (
+      id ${id}, name TEXT NOT NULL, minutes INTEGER, count INTEGER NOT NULL, total_units INTEGER NOT NULL
+    ) ${strict};
+    CREATE TABLE IF NOT EXISTS ${tables.examItems} (
+      exam_id INTEGER NOT NULL REFERENCES ${tables.exams}(id), position INTEGER NOT NULL,
+      section TEXT NOT NULL, units INTEGER NOT NULL, snapshot TEXT NOT NULL, PRIMARY KEY(exam_id, position)
+    ) ${strict};
+    CREATE TABLE IF NOT EXISTS ${tables.attempts} (
+      id ${id}, exam_id INTEGER NOT NULL REFERENCES ${tables.exams}(id), owner TEXT NOT NULL,
+      mode TEXT NOT NULL CHECK(mode IN ('test', 'practice')),
+      status TEXT NOT NULL CHECK(status IN ('running', 'paused', 'finished')),
+      deadline ${postgres ? "BIGINT" : "INTEGER"}, remaining_ms INTEGER, position INTEGER NOT NULL DEFAULT 0,
+      progress TEXT NOT NULL DEFAULT '{}'
+    ) ${strict};
+    CREATE INDEX IF NOT EXISTS ${indexPrefix}attempt_owner_idx ON ${tables.attempts}(owner, id);
   `;
 }
 
@@ -142,6 +158,9 @@ function postgres(url: string): Postgres {
     questionSections: `"${schema}".quiz_hub_question_sections`,
     answers: `"${schema}".quiz_hub_answers`,
     explanations: `"${schema}".quiz_hub_explanations`,
+    exams: `"${schema}".quiz_hub_exams`,
+    examItems: `"${schema}".quiz_hub_exam_items`,
+    attempts: `"${schema}".quiz_hub_exam_attempts`,
   };
   return cache.quizHubPostgres = { pool, tables, schema };
 }
