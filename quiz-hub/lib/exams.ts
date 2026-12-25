@@ -1,7 +1,9 @@
 import type {
   AttemptCommand, AttemptInfo, AttemptView, ExamCard, ExamDraftQuestion, ExamInfo, ExamItemInput, ExamLibrary, ExamMode,
 } from "./exam-types";
+import { MAX_EXAM_QUESTIONS } from "./exam-types";
 import { withDb, type Db } from "./storage";
+import { hasChatProof, issueChatProof } from "./chat-access";
 import { QuizError } from "./validation";
 
 const binds = (ids: number[]) => ids.map(() => "?").join(", ");
@@ -17,6 +19,41 @@ export function drawExam(count: number, topicId?: number, levelId?: number): Pro
       ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""} ORDER BY RANDOM() LIMIT ?`, [...params, count]);
     if (questions.length < count) throw new QuizError(`Only ${questions.length} matching questions are available. Choose a smaller draw.`);
     const ids = questions.map((q) => q.id);
+    const sections = await rows<{ id: number; name: string }>(`
+      SELECT qs.question_id AS id, s.name FROM ${t.questionSections} qs JOIN ${t.sections} s ON s.id = qs.section_id
+      WHERE qs.question_id IN (${binds(ids)}) ORDER BY s.name, s.id`, ids);
+    return questions.map((q) => ({ ...q, sections: sections.filter((s) => s.id === q.id).map((s) => s.name) }));
+  });
+}
+
+export function browseExamQuestions(filter: {
+  topicId?: number; levelId?: number; sectionId?: number; search?: string; limit?: number;
+}) {
+  return withDb(async ({ tables: t, rows }) => {
+    const conditions: string[] = [];
+    const params: (number | string)[] = [];
+    if (filter.topicId) { conditions.push("q.topic_id = ?"); params.push(filter.topicId); }
+    if (filter.levelId) { conditions.push("ql.level_id = ?"); params.push(filter.levelId); }
+    if (filter.search) {
+      conditions.push("LOWER(q.question) LIKE LOWER(?) ESCAPE '!'");
+      params.push(`%${filter.search.replace(/[!%_]/gu, "!$&")}%`);
+    }
+    if (filter.sectionId) {
+      const [section] = await rows<{ id: number }>(`SELECT id FROM ${t.sections} WHERE id = ? AND topic_id = ? AND level_id = ?`,
+        [filter.sectionId, filter.topicId!, filter.levelId!]);
+      if (!section) throw new QuizError("Session not found.", 404);
+      conditions.push(`EXISTS (SELECT 1 FROM ${t.questionSections} qs WHERE qs.question_id = q.id
+        AND qs.section_id = ? AND qs.topic_id = q.topic_id AND qs.level_id = ql.level_id)`);
+      params.push(filter.sectionId);
+    }
+    const questions = await rows<ExamDraftQuestion>(`
+      SELECT q.id, q.question, t.name AS topic, l.name AS level
+      FROM ${t.questions} q JOIN ${t.topics} t ON t.id = q.topic_id
+      LEFT JOIN ${t.questionLevels} ql ON ql.question_id = q.id
+      LEFT JOIN ${t.levels} l ON l.id = ql.level_id
+      ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""} ORDER BY q.id DESC LIMIT ?`, [...params, filter.limit ?? MAX_EXAM_QUESTIONS]);
+    if (!questions.length) return [];
+    const ids = questions.map(({ id }) => id);
     const sections = await rows<{ id: number; name: string }>(`
       SELECT qs.question_id AS id, s.name FROM ${t.questionSections} qs JOIN ${t.sections} s ON s.id = qs.section_id
       WHERE qs.question_id IN (${binds(ids)}) ORDER BY s.name, s.id`, ids);
@@ -54,6 +91,16 @@ export function createExam(name: string, minutes: number | null, items: ExamItem
     }
     return { id, name, minutes, count: items.length, totalUnits };
   }, true);
+}
+
+function examContext(snapshot: Snapshot, section: string) {
+  return {
+    question: snapshot.question, type: snapshot.type, topic: snapshot.topic, examSection: section || undefined,
+    answers: snapshot.answers.map((answer, index) => ({
+      label: String.fromCharCode(65 + index), text: answer.text, correct: answer.correct,
+    })),
+    certifications: [],
+  };
 }
 
 export function examLibrary(owner: string): Promise<ExamLibrary> {
@@ -127,7 +174,10 @@ async function transition(db: Db, id: number, owner: string, command: AttemptCom
     const items = await rows<ItemRow>(`SELECT * FROM ${t.examItems} WHERE exam_id = ? ORDER BY position`, [a.exam_id]);
     view.results = items.map((row) => {
       const card = readCard(row, progress);
-      if (command.kind === "go" && command.index === row.position) view.card = card;
+      if (command.kind === "go" && command.index === row.position) {
+        const snapshot: Snapshot = JSON.parse(row.snapshot);
+        view.card = { ...card, chatProof: issueChatProof(id, [row.position, snapshot]) };
+      }
       const { index, question, flagged, units, selected } = card;
       return { index, question, flagged, units, skipped: !selected.length,
         correct: card.answers.every((answer) => answer.correct === selected.includes(answer.id)) };
@@ -140,4 +190,20 @@ async function transition(db: Db, id: number, owner: string, command: AttemptCom
 
 export function examAttempt(id: number, owner: string, command: AttemptCommand) {
   return withDb((db) => transition(db, id, owner, command), true);
+}
+
+export function examAiContext(attemptId: number, owner: string, index: number, proof?: string) {
+  return withDb(async ({ rows, tables: t }) => {
+    const [attempt] = await rows<{ exam_id: number; status: string }>(
+      `SELECT exam_id, status FROM ${t.attempts} WHERE id = ? AND owner = ?`, [attemptId, owner]);
+    if (!attempt) throw new QuizError("Attempt not found in this browser.", 404);
+    if (attempt.status !== "finished") throw new QuizError("Finish the exam before using AI review.", 403);
+    const [item] = await rows<ItemRow>(`SELECT * FROM ${t.examItems} WHERE exam_id = ? AND position = ?`, [attempt.exam_id, index]);
+    if (!item) throw new QuizError("Question not found.", 404);
+    const snapshot: Snapshot = JSON.parse(item.snapshot);
+    if (proof && !hasChatProof(proof, attemptId, [item.position, snapshot])) {
+      throw new QuizError("Reopen the question from the result summary before chatting.", 403);
+    }
+    return examContext(snapshot, item.section);
+  });
 }

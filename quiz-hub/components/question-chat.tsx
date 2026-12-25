@@ -5,7 +5,10 @@ import { api, errorMessage, Icon, Notice } from "./ui";
 type Thread = { messages: ChatMessage[]; draft: string; dropped: number; sent?: string; error?: string };
 const emptyThread: Thread = { messages: [], draft: "", dropped: 0 };
 
-export function useQuestionChat(id: number, provider: AiProvider | null, proof?: string) {
+type ChatRequest = { provider: AiProvider; proof: string; messages: ChatMessage[]; language: ChatLanguage };
+
+export function useQuestionChat(id: string | number, provider: AiProvider | null, proof?: string,
+  request?: (payload: ChatRequest, signal: AbortSignal) => Promise<{ reply: string }>) {
   const [threads, setThreads] = useState<Record<string, Thread>>({});
   const [language, setLanguage] = useState<ChatLanguage>("en");
   const requests = useRef(new Map<string, AbortController>());
@@ -32,7 +35,9 @@ export function useQuestionChat(id: number, provider: AiProvider | null, proof?:
     const messages: ChatMessage[] = [...thread.messages, { role: "user", content }];
     update((previous) => ({ ...previous, sent: content, draft: "", error: undefined }));
     try {
-      const { reply } = await api<{ reply: string }>({ action: "chat", id, provider, proof, messages, language }, controller.signal);
+      const { reply } = request
+        ? await request({ provider, proof, messages, language }, controller.signal)
+        : await api<{ reply: string }>({ action: "chat", id, provider, proof, messages, language }, controller.signal);
       if (controller.signal.aborted) return;
       const next: ChatMessage[] = [...messages, { role: "assistant", content: reply }];
       const drop = Math.max(0, next.length - CHAT_HISTORY_TURNS * 2);

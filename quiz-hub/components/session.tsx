@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { gradeInBatches } from "@/lib/session-grading";
-import { DIFFICULTIES, type AiProvider, type Difficulty, type QuizQuestion, type Result, type StudyStatus } from "@/lib/types";
+import {
+  DIFFICULTIES, MAX_COMMENT_LENGTH, type AiProvider, type Difficulty, type QuizQuestion, type Result, type StudyStatus,
+} from "@/lib/types";
 import { QuestionChat, useQuestionChat } from "./question-chat";
 import { questionText } from "./question-text";
-import { api, Bookmark, errorMessage, Icon, labels, letters, Notice } from "./ui";
+import { api, Bookmark, ErrorFlag, errorMessage, Icon, labels, letters, Notice } from "./ui";
 
 type Progress = { selected: number[]; result?: Result };
 const providerNames: Record<AiProvider, string> = { openai: "OpenAI", "9router": "AI" };
@@ -24,6 +26,11 @@ export function QuizSession({ initial, aiProviders, aiDefaultProvider, close, re
   const [showNotes, setShowNotes] = useState(false);
   const [grading, setGrading] = useState(false);
   const [saving, setSaving] = useState<number | null>(null);
+  const [commentSaving, setCommentSaving] = useState<number | null>(null);
+  const [commentDrafts, setCommentDrafts] = useState<Record<number, string>>(() =>
+    Object.fromEntries(initial.map(({ id, comment }) => [id, comment ?? ""])));
+  const [commentStatus, setCommentStatus] = useState<Record<number, string>>({});
+  const [commentErrors, setCommentErrors] = useState<Record<number, string>>({});
   const [error, setError] = useState("");
   const [choice, setChoice] = useState<AiProvider | null>(null);
   const [ai, setAi] = useState<Record<string, { loading?: boolean; text?: string; error?: string }>>({});
@@ -87,7 +94,7 @@ export function QuizSession({ initial, aiProviders, aiDefaultProvider, close, re
     window.scrollTo(0, 0);
   }
 
-  async function update(patch: { action: "review"; reviewed: boolean } | { action: "rate"; difficulty: Difficulty }) {
+  async function update(patch: { action: "review"; reviewed: boolean } | { action: "flagError"; errorFlagged: boolean } | { action: "rate"; difficulty: Difficulty }) {
     const id = current.id;
     setSaving(id);
     setError("");
@@ -99,6 +106,31 @@ export function QuizSession({ initial, aiProviders, aiDefaultProvider, close, re
       setError(errorMessage(error));
     } finally {
       setSaving(null);
+    }
+  }
+
+  function updateCommentDraft(id: number, comment: string) {
+    setCommentDrafts((previous) => ({ ...previous, [id]: comment }));
+    setCommentStatus((previous) => ({ ...previous, [id]: "" }));
+    setCommentErrors((previous) => ({ ...previous, [id]: "" }));
+  }
+
+  async function saveComment() {
+    const id = current.id;
+    const comment = (commentDrafts[id] ?? "").trim();
+    setCommentDrafts((previous) => ({ ...previous, [id]: comment }));
+    setCommentSaving(id);
+    setCommentStatus((previous) => ({ ...previous, [id]: "" }));
+    setCommentErrors((previous) => ({ ...previous, [id]: "" }));
+    try {
+      const saved = await api<{ id: number; comment: string | null }>({ action: "comment", id, comment });
+      setQuestions((previous) => previous.map((question) => question.id === id ? { ...question, comment: saved.comment } : question));
+      setCommentDrafts((previous) => ({ ...previous, [id]: saved.comment ?? "" }));
+      setCommentStatus((previous) => ({ ...previous, [id]: saved.comment ? "Comment saved." : "Comment deleted." }));
+    } catch (error) {
+      setCommentErrors((previous) => ({ ...previous, [id]: errorMessage(error) }));
+    } finally {
+      setCommentSaving(null);
     }
   }
 
@@ -137,6 +169,10 @@ export function QuizSession({ initial, aiProviders, aiDefaultProvider, close, re
   </section>;
 
   const explanation = ai[explanationKey];
+  const commentDraft = commentDrafts[current.id] ?? current.comment ?? "";
+  const commentBusy = commentSaving === current.id;
+  const commentStatusId = `question-comment-status-${current.id}`;
+  const commentErrorId = `question-comment-error-${current.id}`;
   return <section className="session">
     <div className="session-top">
       <button className="text-button" onClick={() => inspecting ? setInspecting(false) : close()}>
@@ -151,8 +187,12 @@ export function QuizSession({ initial, aiProviders, aiDefaultProvider, close, re
       <article key={`${current.id}-${back ? "back" : "front"}`} className={`panel study-card ${back ? "card-back" : "card-front"}`}>
         <div className="study-meta">
           <div><span className="tag">{current.topic}</span>{current.level && <span className="tag level-tag">{current.level}</span>}
-            <span className="study-kind">{current.type === "single" ? "Single answer" : "Multiple answers"}</span></div>
-          <Bookmark active={current.reviewed} busy={saving !== null} onClick={() => void update({ action: "review", reviewed: !current.reviewed })} />
+            {current.sections.map((section) => <span className="tag section-tag" key={section}>{section}</span>)}
+            {current.reviewedBy && <span className="tag reviewer-tag">Reviewed by {current.reviewedBy}</span>}</div>
+          <div className="study-flags">
+            <Bookmark active={current.reviewed} busy={saving !== null} onClick={() => void update({ action: "review", reviewed: !current.reviewed })} />
+            <ErrorFlag active={current.errorFlagged} busy={saving !== null} onClick={() => void update({ action: "flagError", errorFlagged: !current.errorFlagged })} />
+          </div>
         </div>
         <p className="eyebrow">{back ? "BACK / ANSWERS" : "FRONT / QUESTION"}</p>
         {current.mainQuestion?.trim() && <details className="main-question" key={current.id}>
@@ -209,6 +249,28 @@ export function QuizSession({ initial, aiProviders, aiDefaultProvider, close, re
           {!provider && <p className="ai-hint">AI is not configured.</p>}
           {explanation?.error && <Notice error>{explanation.error}</Notice>}
           {explanation?.text && provider && <div className="ai-explanation" role="status"><h2><Icon name="spark" size={16} /> Explanation from AI</h2><p>{explanation.text}</p></div>}
+          <div className="question-comment">
+            <label className="field-label" htmlFor={`question-comment-${current.id}`}>Personal comment</label>
+            <textarea id={`question-comment-${current.id}`} value={commentDraft} maxLength={MAX_COMMENT_LENGTH} disabled={commentBusy}
+              aria-describedby={`${commentStatusId}${commentErrors[current.id] ? ` ${commentErrorId}` : ""}`}
+              placeholder="Add a note for yourself about this question."
+              onChange={(event) => updateCommentDraft(current.id, event.target.value)} />
+            <div className="comment-meta">
+              <span>{commentDraft.length} / {MAX_COMMENT_LENGTH}</span>
+              <div className="comment-actions">
+                <button className="button secondary small" disabled={commentBusy} onClick={() => void saveComment()}>
+                  {commentBusy ? "Saving comment…" : "Save comment"}
+                </button>
+                <button className="text-button comment-clear" disabled={commentBusy || !commentDraft}
+                  onClick={() => {
+                    updateCommentDraft(current.id, "");
+                    setCommentStatus((previous) => ({ ...previous, [current.id]: "Comment cleared. Save comment to remove it." }));
+                  }}>Clear</button>
+              </div>
+            </div>
+            <p className="comment-status" id={commentStatusId} role="status" aria-live="polite">{commentStatus[current.id]}</p>
+            {commentErrors[current.id] && <p className="comment-error" id={commentErrorId} role="alert">{commentErrors[current.id]}</p>}
+          </div>
         </> : <fieldset className="possible-answers">
           <legend>{current.type === "single" ? "Choose one answer." : "Choose all correct answers."}</legend>
           {current.answers.map((answer, i) => {

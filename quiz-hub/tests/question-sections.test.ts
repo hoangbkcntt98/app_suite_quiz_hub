@@ -68,7 +68,7 @@ test("SQLite section membership upgrades, validates, filters, and cleans up synt
   `);
   const storedTables = ["topics", "topic_levels", "level_sections", "questions", "question_levels", "answers", "explanations"];
   const snapshot = () => storedTables.map((table) => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map((row) => {
-    if (table === "questions") return Object.fromEntries(Object.entries(row).filter(([key]) => !["notes", "main_question"].includes(key)));
+    if (table === "questions") return Object.fromEntries(Object.entries(row).filter(([key]) => !["notes", "main_question", "reviewed_by", "error_flag"].includes(key)));
     return row;
   }));
   const links = () => db.prepare("SELECT * FROM question_sections ORDER BY question_id, section_id").all();
@@ -121,7 +121,12 @@ test("SQLite section membership upgrades, validates, filters, and cleans up synt
     const beforeUnlink = await openQuestion(1);
     await Promise.all([edit(2, false), edit(2, false)]);
     assert.deepEqual(await assigned(), [1]);
-    assert.deepEqual(await openQuestion(1), beforeUnlink);
+    const afterUnlink = await openQuestion(1);
+    assert.deepEqual(afterUnlink.sections, ["Basics"]);
+    assert.deepEqual(
+      { ...afterUnlink, sections: [] },
+      { ...beforeUnlink, sections: [] },
+    );
     await edit(2);
     assert.deepEqual(snapshot(), before);
     const upgraded = schema();
@@ -171,8 +176,8 @@ test("SQLite section membership upgrades, validates, filters, and cleans up synt
     assert.equal((await list()).find(({ id }) => id === 1)?.assigned, true);
     await remove("deleteSection", { ...parent, id: 1 });
     assert.deepEqual(await assigned(), [2]);
-    assert.deepEqual(await openQuestion(1), question);
-    assert.deepEqual(await openQuestion(hardId), hard);
+    assert.deepEqual(await openQuestion(1), { ...question, sections: ["Practice"] });
+    assert.deepEqual(await openQuestion(hardId), { ...hard, sections: [] });
 
     await post({ action: "assignLevel", id: 1, levelId: parent.levelId });
     assert.deepEqual(await assigned(), [2]);
@@ -192,17 +197,17 @@ test("SQLite section membership upgrades, validates, filters, and cleans up synt
     await list(original, 404);
     const moved = { ...sibling, questionId: 1 };
     assert.deepEqual(await assigned(moved), []);
-    assert.deepEqual(await openQuestion(1), { ...question, levelId: 2, level: "Sibling Level" });
+    assert.deepEqual(await openQuestion(1), { ...question, levelId: 2, level: "Sibling Level", sections: [] });
     await edit(3, true, moved);
     db.prepare("DELETE FROM question_levels WHERE question_id = ?").run(1);
     await list(moved, 404);
-    assert.deepEqual(await openQuestion(1), { ...question, levelId: null, level: null });
+    assert.deepEqual(await openQuestion(1), { ...question, levelId: null, level: null, sections: [] });
     assert.deepEqual(links().map(({ question_id }) => question_id), [3]);
 
     await post({ action: "assignLevel", id: 1, levelId: sibling.levelId });
     await edit(3, true, moved);
     await remove("deleteLevel", { topicId: sibling.topicId, id: sibling.levelId });
-    assert.deepEqual(await openQuestion(1), { ...question, levelId: null, level: null });
+    assert.deepEqual(await openQuestion(1), { ...question, levelId: null, level: null, sections: [] });
     assert.deepEqual(links().map(({ question_id }) => question_id), [3]);
 
     await edit(2, true, { ...parent, questionId: hardId });
@@ -249,7 +254,7 @@ test("PostgreSQL uses additive scoped constraints and parameterized membership t
     sql: 'SELECT id FROM "synthetic".quiz_hub_level_sections WHERE topic_id = $1 AND level_id = $2 AND id = $3 FOR UPDATE',
     values: [11, 22, 44],
   };
-  assert.deepEqual(queries.slice(6), [
+  assert.deepEqual(queries.slice(10), [
     { sql: "BEGIN", values: undefined }, assignmentLock, sectionLock,
     {
       sql: 'INSERT INTO "synthetic".quiz_hub_question_sections(question_id, topic_id, level_id, section_id) VALUES ($1, $2, $3, $4) ON CONFLICT(question_id, section_id) DO NOTHING',

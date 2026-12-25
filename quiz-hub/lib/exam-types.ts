@@ -4,7 +4,7 @@ export const MAX_EXAM_QUESTIONS = 100;
 export const MAX_EXAM_MINUTES = 7 * 24 * 60;
 export const MAX_POINT_UNITS = 100_000; // Hundredths of a point.
 
-export type ExamDraftQuestion = { id: number; question: string; sections: string[] };
+export type ExamDraftQuestion = { id: number; question: string; sections: string[]; topic?: string; level?: string | null };
 export type ExamItemInput = { id: number; section: string; units: number };
 export type ExamMode = "test" | "practice";
 export type AttemptStatus = "running" | "paused" | "finished";
@@ -14,7 +14,7 @@ export type ExamLibrary = { exams: ExamInfo[]; attempts: AttemptInfo[] };
 export type ExamAnswer = { id: number; text: string; correct?: boolean; note?: string | null };
 export type ExamCard = {
   index: number; topic: string; section: string; question: string; mainQuestion: string | null;
-  type: QuestionType; units: number; selected: number[]; flagged: boolean; answers: ExamAnswer[];
+  type: QuestionType; units: number; selected: number[]; flagged: boolean; answers: ExamAnswer[]; chatProof?: string;
 };
 export type ExamResult = Pick<ExamCard, "index" | "question" | "units" | "flagged"> & { correct: boolean; skipped: boolean };
 export type AttemptView = AttemptInfo & {

@@ -5,11 +5,13 @@ import { DIFFICULTIES, PLAY_COUNTS, type Dashboard, type Difficulty, type LevelS
 import { BankPanel, ReviewPanel, TopicsPanel, type BankMode } from "./library";
 import { QuizSession } from "./session";
 import { ExamsPanel } from "./exams";
+import { ScheduledLearning } from "./scheduled-learning";
 import { api, countLabel, errorMessage, Field, Icon, labels, levelFilter, LevelSelect, Notice, validLevel, type DeleteTarget, type IconName } from "./ui";
 
 const tabs = [
   { id: "play", label: "Play", icon: "play" },
   { id: "exams", label: "Exams", icon: "file" },
+  { id: "schedule", label: "Schedule", icon: "clock" },
   { id: "topics", label: "Topics", icon: "topics" },
   { id: "bank", label: "Question Bank", icon: "bank" },
   { id: "review", label: "Review", icon: "bookmark" },
@@ -17,6 +19,7 @@ const tabs = [
 type Tab = (typeof tabs)[number]["id"];
 const empty: Dashboard = {
   topics: [], totals: { questions: 0, reviews: 0, rated: 0 }, aiEnabled: false, aiProviders: [], aiDefaultProvider: null,
+  pushEnabled: false, pushPublicKey: null,
 };
 
 function Hero() {
@@ -343,7 +346,8 @@ export function QuizHub() {
       {session ? <QuizSession initial={session} aiProviders={dashboard.aiProviders} aiDefaultProvider={dashboard.aiDefaultProvider}
         close={() => navigate(tab)} reviewDeck={() => navigate("review")} refresh={refresh} />
         : tab === "play" ? <PlayPanel dashboard={dashboard} loading={!loaded} start={start} navigate={navigate} openBank={openBank} />
-          : tab === "exams" ? <ExamsPanel topics={dashboard.topics} />
+          : tab === "exams" ? <ExamsPanel topics={dashboard.topics} aiProviders={dashboard.aiProviders} aiDefaultProvider={dashboard.aiDefaultProvider} />
+          : tab === "schedule" ? <ScheduledLearning topics={dashboard.topics} pushEnabled={dashboard.pushEnabled} pushPublicKey={dashboard.pushPublicKey} />
           : tab === "topics" ? <TopicsPanel topics={dashboard.topics} refresh={refresh} deletion={deletion}
             onChoose={(id, levelId) => openBank("create", id, levelId)}
             onManageQuestions={(id, levelId) => openBank("sections", id, levelId)} />

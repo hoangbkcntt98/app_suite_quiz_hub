@@ -142,6 +142,22 @@ services:
       retries: 5
       start_period: 15s
 
+  quiz-hub-worker:
+    build:
+      context: ./quiz-hub
+    restart: unless-stopped
+    command: ["node", "workers/study-reminder-worker.js"]
+    env_file:
+      - path: ./quiz-hub/.env
+        required: false
+    environment:
+      NEXT_PUBLIC_QUIZ_HUB_BASE_PATH: ${NEXT_PUBLIC_QUIZ_HUB_BASE_PATH:-}
+    volumes:
+      - quiz_hub_data:/app/data
+    depends_on:
+      quiz-hub:
+        condition: service_healthy
+
 volumes:
   postgres_data:
   quiz_hub_data:

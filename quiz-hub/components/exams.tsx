@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from "react";
 import type { AttemptView, ExamLibrary } from "@/lib/exam-types";
-import type { Topic } from "@/lib/types";
+import type { AiProvider, Topic } from "@/lib/types";
 import { ExamAttempt } from "./exam-attempt";
 import { ExamBuilder } from "./exam-builder";
 import { api, Empty, errorMessage, Icon, Notice, SectionHeading } from "./ui";
 
-export function ExamsPanel({ topics }: { topics: Topic[] }) {
+export function ExamsPanel({ topics, aiProviders, aiDefaultProvider }: {
+  topics: Topic[]; aiProviders: AiProvider[]; aiDefaultProvider: AiProvider | null;
+}) {
   const [building, setBuilding] = useState(false);
   const [attempt, setAttempt] = useState<AttemptView | null>(null);
   const [version, setVersion] = useState(0);
@@ -34,7 +36,8 @@ export function ExamsPanel({ topics }: { topics: Topic[] }) {
   if (building) return <ExamBuilder topics={topics} close={() => setBuilding(false)} saved={(exam) => {
     refresh(); setNotice(`Saved "${exam.name}". Choose Test or Practice to begin.`); setBuilding(false); window.scrollTo(0, 0);
   }} />;
-  if (attempt) return <ExamAttempt initial={attempt} close={() => { setAttempt(null); refresh(); }} />;
+  if (attempt) return <ExamAttempt initial={attempt} aiProviders={aiProviders} aiDefaultProvider={aiDefaultProvider}
+    close={() => { setAttempt(null); refresh(); }} />;
   return <>
     <SectionHeading index="EXAM ROOM" title="Exams" subtitle="Build a reusable exam, take a timed test or work through the same questions at your own pace." />
     {error && <div className="load-error"><Notice error>{error}</Notice><button className="button secondary small" onClick={refresh}>Try again</button></div>}

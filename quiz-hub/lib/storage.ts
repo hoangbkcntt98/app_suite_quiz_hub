@@ -6,6 +6,7 @@ import { Pool, type PoolClient } from "pg";
 type Tables = {
   topics: string; levels: string; sections: string; questions: string; questionLevels: string; questionSections: string;
   answers: string; explanations: string; exams: string; examItems: string; attempts: string;
+  studySchedules: string; pushSubscriptions: string; questionComments: string;
 };
 
 export type Db = {
@@ -25,6 +26,7 @@ const sqliteTables: Tables = {
   topics: "topics", levels: "topic_levels", sections: "level_sections", questions: "questions", questionLevels: "question_levels",
   questionSections: "question_sections", answers: "answers", explanations: "explanations",
   exams: "exams", examItems: "exam_items", attempts: "exam_attempts",
+  studySchedules: "study_schedules", pushSubscriptions: "push_subscriptions", questionComments: "question_comments",
 };
 
 function schemaSql(tables: Tables, postgres: boolean) {
@@ -53,12 +55,18 @@ function schemaSql(tables: Tables, postgres: boolean) {
       id ${id}, topic_id INTEGER NOT NULL REFERENCES ${topics}(id),
       question TEXT NOT NULL, type TEXT NOT NULL CHECK(type IN ('single', 'multiple')),
       reviewed INTEGER NOT NULL DEFAULT 0 CHECK(reviewed IN (0, 1)),
+      error_flag INTEGER NOT NULL DEFAULT 0 CHECK(error_flag IN (0, 1)),
       difficulty TEXT CHECK(difficulty IN ('easy', 'medium', 'hard')),
-      notes TEXT, main_question TEXT
+      notes TEXT, main_question TEXT, reviewed_by TEXT
     ) ${strict};
     CREATE INDEX IF NOT EXISTS ${indexPrefix}questions_topic_idx ON ${questions}(topic_id);
     CREATE INDEX IF NOT EXISTS ${indexPrefix}questions_review_idx ON ${questions}(reviewed, difficulty) WHERE reviewed = 1;
     CREATE UNIQUE INDEX IF NOT EXISTS ${indexPrefix}questions_id_topic_idx ON ${questions}(id, topic_id);
+    CREATE TABLE IF NOT EXISTS ${tables.questionComments} (
+      owner TEXT NOT NULL, question_id INTEGER NOT NULL REFERENCES ${questions}(id) ON DELETE CASCADE,
+      text TEXT NOT NULL CHECK(length(text) <= 2000), PRIMARY KEY(owner, question_id)
+    ) ${strict};
+    CREATE INDEX IF NOT EXISTS ${indexPrefix}question_comments_question_idx ON ${tables.questionComments}(question_id);
     CREATE TABLE IF NOT EXISTS ${questionLevels} (
       question_id INTEGER PRIMARY KEY, topic_id INTEGER NOT NULL, level_id INTEGER NOT NULL,
       FOREIGN KEY (question_id, topic_id) REFERENCES ${questions}(id, topic_id) ON DELETE CASCADE,
@@ -99,6 +107,21 @@ function schemaSql(tables: Tables, postgres: boolean) {
       progress TEXT NOT NULL DEFAULT '{}'
     ) ${strict};
     CREATE INDEX IF NOT EXISTS ${indexPrefix}attempt_owner_idx ON ${tables.attempts}(owner, id);
+    CREATE TABLE IF NOT EXISTS ${tables.studySchedules} (
+      id ${id}, owner TEXT NOT NULL, topic_id INTEGER NOT NULL REFERENCES ${topics}(id) ON DELETE CASCADE,
+      frequency TEXT NOT NULL CHECK(frequency IN ('daily', 'weekdays', 'weekly')),
+      weekday INTEGER CHECK(weekday BETWEEN 0 AND 6),
+      hour INTEGER NOT NULL CHECK(hour BETWEEN 0 AND 23),
+      minute INTEGER NOT NULL CHECK(minute BETWEEN 0 AND 59),
+      region TEXT NOT NULL, notifications_enabled INTEGER NOT NULL DEFAULT 1 CHECK(notifications_enabled IN (0, 1)),
+      enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0, 1)), last_notification_key TEXT
+    ) ${strict};
+    CREATE INDEX IF NOT EXISTS ${indexPrefix}study_schedules_owner_idx ON ${tables.studySchedules}(owner, id);
+    CREATE TABLE IF NOT EXISTS ${tables.pushSubscriptions} (
+      endpoint TEXT PRIMARY KEY, owner TEXT NOT NULL, subscription TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0, 1)), created_at ${postgres ? "BIGINT" : "INTEGER"} NOT NULL
+    ) ${strict};
+    CREATE INDEX IF NOT EXISTS ${indexPrefix}push_subscriptions_owner_idx ON ${tables.pushSubscriptions}(owner, endpoint);
   `;
 }
 
@@ -118,6 +141,13 @@ function sqlite() {
       if (!db.prepare("PRAGMA table_info(questions)").all().some((column) => column.name === "main_question")) {
         db.exec("ALTER TABLE questions ADD COLUMN main_question TEXT;");
       }
+      if (!db.prepare("PRAGMA table_info(questions)").all().some((column) => column.name === "reviewed_by")) {
+        db.exec("ALTER TABLE questions ADD COLUMN reviewed_by TEXT;");
+      }
+      if (!db.prepare("PRAGMA table_info(questions)").all().some((column) => column.name === "error_flag")) {
+        db.exec("ALTER TABLE questions ADD COLUMN error_flag INTEGER NOT NULL DEFAULT 0 CHECK(error_flag IN (0, 1));");
+      }
+      db.exec("CREATE INDEX IF NOT EXISTS questions_error_flag_idx ON questions(error_flag) WHERE error_flag = 1;");
       db.exec("COMMIT;");
     } catch (error) {
       db.exec("ROLLBACK;");
@@ -161,6 +191,9 @@ function postgres(url: string): Postgres {
     exams: `"${schema}".quiz_hub_exams`,
     examItems: `"${schema}".quiz_hub_exam_items`,
     attempts: `"${schema}".quiz_hub_exam_attempts`,
+    studySchedules: `"${schema}".quiz_hub_study_schedules`,
+    pushSubscriptions: `"${schema}".quiz_hub_push_subscriptions`,
+    questionComments: `"${schema}".quiz_hub_question_comments`,
   };
   return cache.quizHubPostgres = { pool, tables, schema };
 }
@@ -186,6 +219,10 @@ function initPostgres(store: Postgres) {
         await client.query(schemaSql(store.tables, true));
         await client.query(`ALTER TABLE ${store.tables.questions} ADD COLUMN IF NOT EXISTS notes TEXT`);
         await client.query(`ALTER TABLE ${store.tables.questions} ADD COLUMN IF NOT EXISTS main_question TEXT`);
+        await client.query(`ALTER TABLE ${store.tables.questions} ADD COLUMN IF NOT EXISTS reviewed_by TEXT`);
+        await client.query(`ALTER TABLE ${store.tables.questions} ADD COLUMN IF NOT EXISTS error_flag INTEGER NOT NULL DEFAULT 0 CHECK(error_flag IN (0, 1))`);
+        await client.query(`CREATE INDEX IF NOT EXISTS quiz_hub_questions_error_flag_idx ON ${store.tables.questions}(error_flag) WHERE error_flag = 1`);
+        await syncPostgresIdentitySequences(client, store.tables);
       });
     } finally {
       client.release();
@@ -195,6 +232,22 @@ function initPostgres(store: Postgres) {
     throw error;
   });
   return store.ready;
+}
+
+async function syncPostgresIdentitySequences(client: PoolClient, tables: Tables) {
+  const identities = [
+    tables.topics, tables.levels, tables.sections, tables.questions, tables.answers, tables.exams, tables.attempts, tables.studySchedules,
+  ];
+  const maxIds = identities.map((table, index) => `SELECT $${index + 1}::regclass, MAX(id) FROM ${table}`).join("\nUNION ALL\n");
+  // Imports can preserve IDs, which does not advance PostgreSQL identity sequences. Only move a sequence forward.
+  await client.query(`WITH identity_rows(relation, max_id) AS (${maxIds}),
+    sequence_rows AS (
+      SELECT relation, max_id, pg_get_serial_sequence(relation::text, 'id') AS sequence FROM identity_rows
+    )
+    SELECT setval(sequence::regclass,
+      GREATEST(COALESCE(max_id, 1), COALESCE(pg_sequence_last_value(sequence::regclass), 1)),
+      max_id IS NOT NULL OR pg_sequence_last_value(sequence::regclass) IS NOT NULL)
+    FROM sequence_rows`, identities);
 }
 
 function postgresRows(client: PoolClient): Db["rows"] {

@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { POST } from "../app/api/quiz/route";
 import { createLevel, createQuestion, createSection, createTopic, deleteQuestion, setQuestionSection } from "../lib/db";
-import { createExam, drawExam, examAttempt, examLibrary, startExam } from "../lib/exams";
+import { browseExamQuestions, createExam, drawExam, examAttempt, examLibrary, startExam } from "../lib/exams";
 import { MAX_EXAM_MINUTES, MAX_EXAM_QUESTIONS } from "../lib/exam-types";
 import { actionInput } from "../lib/validation";
 
 process.env.DATABASE_URL = "";
 process.env.QUIZ_HUB_DB_PATH = ":memory:";
+process.env.OPENAI_API_KEY = "mock-openai";
+process.env.OPENAI_MODEL = "mock-model";
 
 test("exam creation validates count, unique items, duration and point precision", () => {
   const item = { id: 1, section: "", units: 125 };
@@ -31,13 +33,27 @@ test("draw, freeze, take and review weighted exams", async (t) => {
   const multi = await createQuestion(topicId, levelId, { question: "Multi", mainQuestion: "Passage", type: "multiple",
     answers: [...answers, { text: "Also yes", correct: true }] });
   const skipped = await createQuestion(topicId, levelId, { question: "Skipped", type: "single", answers });
-  await createQuestion(topicId, sibling.id, { question: "Do not draw", type: "single", answers });
+  const otherQuestion = await createQuestion(topicId, sibling.id, { question: "Do not draw", type: "single", answers });
   const section = await createSection(topicId, levelId, { sectionName: "Part A", percentage: null });
   await setQuestionSection({ topicId, levelId, sectionId: section.id, questionId: multi.id, assigned: true });
   const draw = await drawExam(3, topicId, levelId);
   assert.deepEqual(new Set(draw.map((q) => q.id)), new Set([single.id, multi.id, skipped.id]));
   assert.deepEqual(draw.find((q) => q.id === multi.id)?.sections, ["Part A"]);
   await assert.rejects(drawExam(4, topicId, levelId), /Only 3/);
+  await t.test("manual browsing filters topic, certification, session and text", async () => {
+    const all = await browseExamQuestions({});
+    assert.deepEqual(new Set(all.map(({ id }) => id)), new Set([single.id, multi.id, skipped.id, otherQuestion.id]));
+    assert.deepEqual((await browseExamQuestions({ topicId, levelId })).map(({ id }) => id).sort(), [single.id, multi.id, skipped.id].sort());
+    assert.deepEqual((await browseExamQuestions({ topicId, levelId, sectionId: section.id })).map(({ id }) => id), [multi.id]);
+    assert.deepEqual((await browseExamQuestions({ topicId, levelId, search: "multi" })).map(({ id }) => id), [multi.id]);
+    assert.equal((await browseExamQuestions({ topicId, levelId, limit: 1 })).length, 1);
+    await assert.rejects(browseExamQuestions({ topicId, levelId, sectionId: 9999 }), /Session not found/);
+    assert.ok(actionInput.safeParse({ action: "browseExamQuestions", topicId, levelId, sectionId: section.id, search: " x " }).success);
+    assert.equal(actionInput.safeParse({ action: "browseExamQuestions", sectionId: section.id }).success, false);
+    for (const limit of [0, 1.5, MAX_EXAM_QUESTIONS + 1]) {
+      assert.equal(actionInput.safeParse({ action: "browseExamQuestions", limit }).success, false);
+    }
+  });
   const items = [single, multi, skipped].map((q, i) => ({ id: q.id, section: i ? "Part B" : "Part A", units: [125, 225, 50][i] }));
   const exam = await createExam("Timed exam", 1, items);
   const untimed = await createExam("Untimed exam", null, items);
@@ -118,5 +134,36 @@ test("draw, freeze, take and review weighted exams", async (t) => {
     assert.equal((await post(command)).status, 404);
     assert.equal((await post(command, owner)).status, 200);
     assert.equal((await (await post({ action: "examLibrary" }, owner)).json()).attempts.length, 1);
+  });
+
+  await t.test("AI review uses the frozen exam snapshot and requires a finished owned attempt", async (t) => {
+    function post(body: unknown, cookie: string) {
+      return POST(new Request("https://example.test/api/quiz", { method: "POST",
+        headers: { "Content-Type": "application/json", cookie }, body: JSON.stringify(body) }));
+    }
+    let input = "";
+    t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      input = String(body.input);
+      return Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "Frozen explanation." }] }] });
+    });
+    const started = await post({ action: "startExam", id: exam.id, mode: "practice" }, "");
+    const owner = started.headers.get("set-cookie")!.split(";")[0];
+    const { id } = await started.json();
+    const beforeFinish = await post({ action: "examExplain", attemptId: id, index: 0, provider: "openai" }, owner);
+    assert.equal(beforeFinish.status, 403);
+    await post({ action: "examAttempt", id, command: { kind: "finish" } }, owner);
+    const opened = await post({ action: "examAttempt", id, command: { kind: "go", index: 0 } }, owner);
+    const card = await opened.json();
+    const explanation = await post({ action: "examExplain", attemptId: id, index: 0, provider: "openai" }, owner);
+    assert.deepEqual(await explanation.json(), { explanation: "Frozen explanation." });
+    assert.match(input, /"question":"Single"/u);
+    assert.match(input, /"examSection":"Part A"/u);
+    assert.equal((await post({ action: "examChat", attemptId: id, index: 0, provider: "openai", proof: "0".repeat(64),
+      messages: [{ role: "user", content: "Why?" }] }, owner)).status, 403);
+    const chat = await post({ action: "examChat", attemptId: id, index: 0, provider: "openai", proof: card.card.chatProof,
+      messages: [{ role: "user", content: "Why?" }] }, owner);
+    assert.equal(chat.status, 200);
+    assert.equal((await post({ action: "examExplain", attemptId: id, index: 0, provider: "openai" }, "quiz_hub_exam_owner=different")).status, 404);
   });
 });

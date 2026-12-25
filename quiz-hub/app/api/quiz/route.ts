@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { aiSettings, chat, explain } from "../../../lib/ai";
-import { createExam, drawExam, examAttempt, examLibrary, startExam } from "../../../lib/exams";
+import { aiSettings, chat, chatExam, explain, explainExam } from "../../../lib/ai";
+import { browseExamQuestions, createExam, drawExam, examAttempt, examLibrary, startExam } from "../../../lib/exams";
 import {
   assignLevel, createLevel, createQuestion, createSection, createTopic, dashboard, deleteLevel, deleteQuestion, updateLevel, updateTopic,
   deleteSection, deleteTopic, grade, importQuestions, listQuestionSections, listSections, openQuestion, play, questionList,
-  rate, review, setQuestionSection, updateSection,
+  flagError, rate, review, setQuestionSection, updateSection, createStudySchedule, deleteStudySchedule, listStudySchedules, savePushSubscription,
+  saveQuestionComment, updateStudySchedule,
 } from "../../../lib/db";
 import { parseImport } from "../../../lib/import";
 import { actionInput, QuizError, validate } from "../../../lib/validation";
@@ -15,13 +16,31 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
 const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
 const ownerCookie = "quiz_hub_exam_owner";
+const studyOwnerCookie = "quiz_hub_study_owner";
+const commentOwnerCookie = "quiz_hub_comment_owner";
 
 function examOwner(request: Request) {
   return request.headers.get("cookie")?.match(/(?:^|;\s*)quiz_hub_exam_owner=([0-9a-f-]{36})(?:;|$)/u)?.[1] ?? "";
 }
+function studyOwner(request: Request) {
+  return request.headers.get("cookie")?.match(/(?:^|;\s*)quiz_hub_study_owner=([0-9a-f-]{36})(?:;|$)/u)?.[1] ?? "";
+}
+function commentOwner(request: Request) {
+  return request.headers.get("cookie")?.match(/(?:^|;\s*)quiz_hub_comment_owner=([0-9a-f-]{36})(?:;|$)/u)?.[1] ?? "";
+}
 
 function json(data: unknown, status = 200) {
   return Response.json(data, { status, headers });
+}
+function withStudyOwner(response: Response, request: Request, owner: string) {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  response.headers.append("Set-Cookie", `${studyOwnerCookie}=${owner}; Path=${process.env.NEXT_PUBLIC_QUIZ_HUB_BASE_PATH || "/"}; HttpOnly; SameSite=Strict; Max-Age=31536000${secure}`);
+  return response;
+}
+function withCommentOwner(response: Response, request: Request, owner: string) {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  response.headers.append("Set-Cookie", `${commentOwnerCookie}=${owner}; Path=${process.env.NEXT_PUBLIC_QUIZ_HUB_BASE_PATH || "/"}; HttpOnly; SameSite=Strict; Max-Age=31536000${secure}`);
+  return response;
 }
 
 function failure(error: unknown) {
@@ -75,7 +94,19 @@ export async function POST(request: Request) {
     const input = validate(actionInput, await jsonInput(request));
     switch (input.action) {
       case "examLibrary": return json(await examLibrary(examOwner(request)));
+      case "listStudySchedules": return json(await listStudySchedules(studyOwner(request)));
+      case "createStudySchedule": {
+        const owner = studyOwner(request) || randomUUID();
+        return withStudyOwner(json(await createStudySchedule(owner, input.schedule), 201), request, owner);
+      }
+      case "updateStudySchedule": return json(await updateStudySchedule(studyOwner(request), input.id, input.schedule));
+      case "deleteStudySchedule": return json(await deleteStudySchedule(studyOwner(request), input.id));
+      case "savePushSubscription": {
+        const owner = studyOwner(request) || randomUUID();
+        return withStudyOwner(json(await savePushSubscription(owner, input.subscription)), request, owner);
+      }
       case "drawExam": return json(await drawExam(input.count, input.topicId, input.levelId));
+      case "browseExamQuestions": return json(await browseExamQuestions(input));
       case "createExam": return json(await createExam(input.name, input.minutes, input.items), 201);
       case "startExam": {
         const owner = examOwner(request) || randomUUID();
@@ -85,6 +116,9 @@ export async function POST(request: Request) {
         return response;
       }
       case "examAttempt": return json(await examAttempt(input.id, examOwner(request), input.command));
+      case "examExplain": return json(await explainExam(input.attemptId, examOwner(request), input.index, input.provider));
+      case "examChat": return json(await chatExam(input.attemptId, examOwner(request), input.index, input.provider,
+        input.proof, input.messages, input.language));
       case "topic": return json(await createTopic(input.name), 201);
       case "updateTopic": return json(await updateTopic(input.id, input.name));
       case "level": return json(await createLevel(input.topicId, input.name), 201);
@@ -102,10 +136,21 @@ export async function POST(request: Request) {
       case "assignLevel": return json(await assignLevel(input.id, input.levelId));
       case "import": return json(await importQuestions(parseImport(input.format, input.source), input.defaultTopicId, input.defaultLevelId), 201);
       case "list": return json(await questionList(input));
-      case "play": return json(await play(input));
-      case "open": return json(await openQuestion(input.id));
+      case "play": {
+        const owner = commentOwner(request) || randomUUID();
+        return withCommentOwner(json(await play(input, owner)), request, owner);
+      }
+      case "open": {
+        const owner = commentOwner(request) || randomUUID();
+        return withCommentOwner(json(await openQuestion(input.id, owner)), request, owner);
+      }
+      case "comment": {
+        const owner = commentOwner(request) || randomUUID();
+        return withCommentOwner(json(await saveQuestionComment(owner, input.id, input.comment)), request, owner);
+      }
       case "grade": return json(await grade(input.submissions, input.chatAccess));
       case "review": return json(await review(input.id, input.reviewed));
+      case "flagError": return json(await flagError(input.id, input.errorFlagged));
       case "rate": return json(await rate(input.id, input.difficulty));
       case "explain": return json(await explain(input.id, input.provider));
       case "chat": return json(await chat(input.id, input.provider, input.proof, input.messages, input.language));

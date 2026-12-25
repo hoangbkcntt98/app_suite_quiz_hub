@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AttemptCommand, AttemptView, ExamResult } from "@/lib/exam-types";
+import type { AiProvider } from "@/lib/types";
+import { QuestionChat, useQuestionChat } from "./question-chat";
 import { questionText } from "./question-text";
 import { api, errorMessage, Field, Icon, letters, Notice } from "./ui";
 
@@ -38,12 +40,18 @@ function timed(view: AttemptView) {
   return { view, until: view.status === "running" && view.remainingMs !== null ? now + view.remainingMs : null, received: now };
 }
 
-export function ExamAttempt({ initial, close }: { initial: AttemptView; close: () => void }) {
+const providerNames: Record<AiProvider, string> = { openai: "OpenAI", "9router": "AI" };
+
+export function ExamAttempt({ initial, aiProviders, aiDefaultProvider, close }: {
+  initial: AttemptView; aiProviders: AiProvider[]; aiDefaultProvider: AiProvider | null; close: () => void;
+}) {
   const [{ view, until, received }, setState] = useState(() => timed(initial));
   const [now, setNow] = useState(received);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
+  const [choice, setChoice] = useState<AiProvider | null>(null);
+  const [ai, setAi] = useState<Record<string, { loading?: boolean; text?: string; error?: string }>>({});
   const pending = useRef(false);
   const send = useCallback(async (command: AttemptCommand) => {
     if (pending.current) return;
@@ -73,6 +81,24 @@ export function ExamAttempt({ initial, close }: { initial: AttemptView; close: (
   const card = view.card;
   const complete = view.status === "finished";
   const locked = busy || (until !== null && now >= until);
+  const provider = choice && aiProviders.includes(choice) ? choice : aiDefaultProvider;
+  const explanationKey = card ? `${card.index}:${provider ?? ""}` : "";
+  const explanation = ai[explanationKey];
+  const chat = useQuestionChat(`${initial.id}:${card?.index ?? ""}`, provider, complete ? card?.chatProof : undefined, (payload) =>
+    api<{ reply: string }>({ action: "examChat", attemptId: initial.id, index: card?.index, ...payload }));
+
+  async function askAi() {
+    if (!provider || !card) return;
+    setAi((old) => ({ ...old, [explanationKey]: { loading: true } }));
+    try {
+      const { explanation } = await api<{ explanation: string }>({
+        action: "examExplain", attemptId: initial.id, index: card.index, provider,
+      });
+      setAi((old) => ({ ...old, [explanationKey]: { text: explanation } }));
+    } catch (e) {
+      setAi((old) => ({ ...old, [explanationKey]: { error: errorMessage(e) } }));
+    }
+  }
   return <section className="session form-stack">
     <div className="session-top"><button className="text-button" disabled={busy} onClick={close}><Icon name="arrowLeft" size={16} /> Exam library</button>
       <span className="tag">{view.mode === "test" ? "Test" : "Practice"}</span></div>
@@ -97,6 +123,24 @@ export function ExamAttempt({ initial, close }: { initial: AttemptView; close: (
           <div><span className="answer-text">{a.text}</span><span className="answer-status">{[a.correct && "Correct answer", card.selected.includes(a.id) && "Your selection"].filter(Boolean).join(" / ")}</span>
             {a.note && <p className="answer-note">{a.note}</p>}</div>
         </li>)}</ul>
+        <div className="study-tools">
+          <div className="ai-tools">
+            {aiProviders.length > 1 && <label className="field ai-provider">
+              <span className="field-label">AI provider</span>
+              <select value={provider ?? ""} onChange={(event) => setChoice(event.target.value as AiProvider)}>
+                {aiProviders.map((option) => <option value={option} key={option}>{providerNames[option]}</option>)}
+              </select>
+            </label>}
+            <button className="button secondary small ask-ai" disabled={!provider || explanation?.loading || Boolean(explanation?.text)}
+              title={provider ? providerNames[provider] : "AI is not configured on the server."} onClick={() => void askAi()}>
+              <Icon name="spark" size={16} /> {explanation?.loading ? "Getting explanation..." : "Explain with AI"}
+            </button>
+          </div>
+        </div>
+        {!provider && <p className="ai-hint">AI is not configured.</p>}
+        {explanation?.error && <Notice error>{explanation.error}</Notice>}
+        {explanation?.text && provider && <div className="ai-explanation" role="status"><h2><Icon name="spark" size={16} /> Explanation from AI</h2><p>{explanation.text}</p></div>}
+        {provider && card.chatProof && <QuestionChat chat={chat} providerName={providerNames[provider]} />}
         <button className="button secondary" onClick={() => setState((old) => ({ ...old, view: { ...old.view, card: undefined } }))}>Back to summary</button>
       </> : <>
         <fieldset className="possible-answers" disabled={locked}><legend>{card.type === "single" ? "Choose one answer." : "Choose all correct answers."}</legend>

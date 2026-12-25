@@ -12,6 +12,7 @@ export type ChatLanguage = (typeof CHAT_LANGUAGES)[number];
 export const CHAT_HISTORY_TURNS = 4;
 export const CHAT_USER_LIMIT = 1_000;
 export const CHAT_REPLY_LIMIT = 2_500;
+export const MAX_COMMENT_LENGTH = 2_000;
 
 export type Difficulty = (typeof DIFFICULTIES)[number];
 export type PlayOptions = {
@@ -40,6 +41,23 @@ export type Dashboard = {
   aiEnabled: boolean;
   aiProviders: AiProvider[];
   aiDefaultProvider: AiProvider | null;
+  pushEnabled: boolean;
+  pushPublicKey: string | null;
+};
+
+export const STUDY_FREQUENCIES = ["daily", "weekdays", "weekly"] as const;
+export type StudyFrequency = (typeof STUDY_FREQUENCIES)[number];
+export type StudySchedule = {
+  id: number;
+  topicId: number;
+  topic: string;
+  frequency: StudyFrequency;
+  weekday: number | null;
+  hour: number;
+  minute: number;
+  region: string;
+  notificationsEnabled: boolean;
+  enabled: boolean;
 };
 
 export type QuestionSummary = {
@@ -52,6 +70,7 @@ export type QuestionSummary = {
   type: QuestionType;
   answerCount: number;
   reviewed: boolean;
+  errorFlagged: boolean;
   difficulty: Difficulty | null;
 };
 
@@ -61,7 +80,14 @@ export function lastQuestionPageOffset(total: number) {
   return Math.max(0, Math.ceil(total / QUESTION_PAGE_SIZE) - 1) * QUESTION_PAGE_SIZE;
 }
 
-export type QuizQuestion = QuestionSummary & { notes: string | null; mainQuestion: string | null; answers: { id: number; text: string }[] };
+export type QuizQuestion = QuestionSummary & {
+  notes: string | null;
+  mainQuestion: string | null;
+  sections: string[];
+  reviewedBy: string | null;
+  comment: string | null;
+  answers: { id: number; text: string }[];
+};
 export type Submission = { id: number; selected: number[] };
 export type Result = {
   id: number;
@@ -70,4 +96,4 @@ export type Result = {
   chatProof?: string;
 };
 
-export type StudyStatus = { reviewed: boolean; difficulty: Difficulty | null };
+export type StudyStatus = { reviewed: boolean; errorFlagged: boolean; difficulty: Difficulty | null };

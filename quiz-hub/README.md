@@ -71,12 +71,15 @@ assignments. Review does not use sections.
 
 ## Exams
 
-In **Exams > Create exam**, choose a topic/level or draw from the whole bank. Enter an
-exact question count (1–100). Preview the draw, name the exam and optionally enter a test
-duration in hours and minutes (zero means unlimited). Keep the suggested bank sections
-or group the questions into your own sections. Apply points to the whole exam or to one
-section, then override individual questions as needed. Points support two decimal places.
-Saving freezes the questions, answer keys, order and weights independently of the bank.
+In **Exams > Create exam**, choose **Draw questions** to choose a topic/level or draw from
+the whole bank with an exact count (1–100). Or select **Manual add questions**: it starts
+with an empty exam and **Browse questions** filters the bank by topic, certification/level,
+session, and optional text before adding individual questions. Remove a question from the
+configuration list at any time. Name the exam and optionally enter a test duration in hours
+and minutes (zero means unlimited). Keep the suggested bank sessions or group the questions
+into your own sessions. Apply points to the whole exam or to one session, then override
+individual questions as needed. Points support two decimal places. Saving freezes the
+questions, answer keys, order and weights independently of the bank.
 
 Start **Test** to use the configured limit or **Practice** to work without a countdown.
 Answers, position and review flags are saved to the attempt. **Pause** freezes the clock;

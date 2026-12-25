@@ -7,6 +7,7 @@ const icons = {
   topics: <><path d="M3 7h6l2 2h10v10H3z" /><path d="M3 7V5h7l2 2h7v2" /></>,
   bank: <><rect x="5" y="5" width="14" height="16" rx="2" /><path d="M9 5V3h6v2M9 10h6m-6 4h6m-6 4h4" /></>,
   bookmark: <path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4V4Z" />,
+  flag: <><path d="M5 21V4m0 0c4-2 7 2 14 0v10c-7 2-10-2-14 0" /><path d="m12 7 .6 1.7 1.8.1-1.4 1.1.5 1.8-1.5-1-1.5 1 .5-1.8-1.4-1.1 1.8-.1Z" /></>,
   arrowRight: <path d="M4 12h15m-6-6 6 6-6 6" />,
   arrowLeft: <path d="M20 12H5m6-6-6 6 6 6" />,
   plus: <path d="M12 5v14M5 12h14" />,
@@ -21,6 +22,7 @@ const icons = {
   trophy: <><path d="M8 21h8m-4-5v5M7 4h10v6a5 5 0 0 1-10 0V4ZM7 5H3v3a4 4 0 0 0 4 4m10-7h4v3a4 4 0 0 1-4 4" /></>,
   chevron: <path d="m6 9 6 6 6-6" />,
   file: <><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" /></>,
+  clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></>,
 };
 
 export type IconName = keyof typeof icons;
@@ -129,5 +131,13 @@ export function Bookmark({ active, busy, onClick }: { active: boolean; busy?: bo
   return <button className={`icon-button bookmark${active ? " bookmarked" : ""}`} type="button"
     aria-label={label} title={label} aria-pressed={active} disabled={busy} onClick={onClick}>
     <Icon name="bookmark" size={19} />
+  </button>;
+}
+
+export function ErrorFlag({ active, busy, onClick }: { active: boolean; busy?: boolean; onClick: () => void }) {
+  const label = active ? "Remove error flag" : "Flag an error";
+  return <button className={`icon-button error-flag${active ? " error-flagged" : ""}`} type="button"
+    aria-label={label} title={label} aria-pressed={active} disabled={busy} onClick={onClick}>
+    <Icon name="flag" size={19} />
   </button>;
 }

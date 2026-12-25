@@ -3,14 +3,14 @@ import { withDb, type Db } from "./storage";
 import { QUESTION_PAGE_SIZE } from "./types";
 import type {
   Dashboard, Difficulty, LevelSection, PlayOptions, QuestionInput, QuestionPage, QuestionSection, QuestionSummary, QuestionType,
-  QuizQuestion, Result, SectionInput, StudyStatus, Submission, TopicLevel,
+  QuizQuestion, Result, SectionInput, StudyStatus, Submission, TopicLevel, StudySchedule,
 } from "./types";
 import { QuizError } from "./validation";
 
 type AiSettings = Pick<Dashboard, "aiEnabled" | "aiProviders" | "aiDefaultProvider">;
 type TopicId = { id: number };
 type Filter = { topicId?: number; levelId?: number | null; reviewOnly?: boolean; difficulty?: Difficulty; search?: string };
-type SummaryRow = Omit<QuestionSummary, "reviewed"> & { reviewed: number };
+type SummaryRow = Omit<QuestionSummary, "reviewed" | "errorFlagged"> & { reviewed: number; errorFlagged: number };
 type AnswerRow = { id: number; text: string; correct: number; note: string | null };
 type QuestionRow = { question: string; type: QuestionType };
 
@@ -41,8 +41,94 @@ export function dashboard(ai: AiSettings): Promise<Dashboard> {
       SELECT CAST(COUNT(*) AS INTEGER) AS questions, CAST(COALESCE(SUM(reviewed), 0) AS INTEGER) AS reviews,
         CAST(COUNT(difficulty) AS INTEGER) AS rated FROM ${tables.questions}
     `);
-    return { topics: topics.map((topic) => ({ ...topic, levels: byTopic.get(topic.id) ?? [] })), totals, ...ai };
+    const pushPublicKey = process.env.VAPID_PUBLIC_KEY?.trim() || null;
+    const pushEnabled = Boolean(pushPublicKey && process.env.VAPID_PRIVATE_KEY?.trim());
+    return {
+      topics: topics.map((topic) => ({ ...topic, levels: byTopic.get(topic.id) ?? [] })), totals, ...ai,
+      pushEnabled, pushPublicKey: pushEnabled ? pushPublicKey : null,
+    };
   });
+}
+
+type StudyScheduleInput = Omit<StudySchedule, "id" | "topic">;
+type StudyScheduleRow = Omit<StudySchedule, "notificationsEnabled" | "enabled"> & { notificationsEnabled: number; enabled: number };
+
+function validateRegion(region: string) {
+  try {
+    Intl.DateTimeFormat("en-US", { timeZone: region }).format();
+  } catch {
+    throw new QuizError("Choose a valid IANA time zone, such as Asia/Tokyo.");
+  }
+}
+
+function mapStudySchedule(row: StudyScheduleRow): StudySchedule {
+  return { ...row, notificationsEnabled: Boolean(row.notificationsEnabled), enabled: Boolean(row.enabled) };
+}
+
+async function studySchedule(db: Db, owner: string, id: number): Promise<StudySchedule> {
+  const [schedule] = await db.rows<StudyScheduleRow>(`
+    SELECT s.id, s.topic_id AS "topicId", t.name AS topic, s.frequency, s.weekday, s.hour, s.minute, s.region,
+      s.notifications_enabled AS "notificationsEnabled", s.enabled
+    FROM ${db.tables.studySchedules} s JOIN ${db.tables.topics} t ON t.id = s.topic_id
+    WHERE s.owner = ? AND s.id = ?`, [owner, id]);
+  if (!schedule) throw new QuizError("Learning reminder not found.", 404);
+  return mapStudySchedule(schedule);
+}
+
+export function listStudySchedules(owner: string): Promise<StudySchedule[]> {
+  if (!owner) return Promise.resolve([]);
+  return withDb(async (db) => {
+    const rows = await db.rows<StudyScheduleRow>(`
+      SELECT s.id, s.topic_id AS "topicId", t.name AS topic, s.frequency, s.weekday, s.hour, s.minute, s.region,
+        s.notifications_enabled AS "notificationsEnabled", s.enabled
+      FROM ${db.tables.studySchedules} s JOIN ${db.tables.topics} t ON t.id = s.topic_id
+      WHERE s.owner = ? ORDER BY s.enabled DESC, s.hour, s.minute, s.id`, [owner]);
+    return rows.map(mapStudySchedule);
+  });
+}
+
+export function createStudySchedule(owner: string, input: StudyScheduleInput): Promise<StudySchedule> {
+  return withDb(async (db) => {
+    validateRegion(input.region);
+    await assertTopic(db, input.topicId);
+    const [created] = await db.rows<TopicId>(`
+      INSERT INTO ${db.tables.studySchedules}(owner, topic_id, frequency, weekday, hour, minute, region, notifications_enabled, enabled)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    [owner, input.topicId, input.frequency, input.weekday, input.hour, input.minute, input.region,
+      Number(input.notificationsEnabled), Number(input.enabled)]);
+    return studySchedule(db, owner, created.id);
+  }, true);
+}
+
+export function updateStudySchedule(owner: string, id: number, input: StudyScheduleInput): Promise<StudySchedule> {
+  return withDb(async (db) => {
+    validateRegion(input.region);
+    const [updated] = await db.rows<TopicId>(`
+      UPDATE ${db.tables.studySchedules} SET topic_id = ?, frequency = ?, weekday = ?, hour = ?, minute = ?, region = ?,
+        notifications_enabled = ?, enabled = ?, last_notification_key = NULL
+      WHERE id = ? AND owner = ? RETURNING id`,
+    [input.topicId, input.frequency, input.weekday, input.hour, input.minute, input.region, Number(input.notificationsEnabled),
+      Number(input.enabled), id, owner]);
+    if (!updated) throw new QuizError("Learning reminder not found.", 404);
+    return studySchedule(db, owner, id);
+  }, true);
+}
+
+export function deleteStudySchedule(owner: string, id: number) {
+  return withDb(async ({ rows, tables }) => {
+    const [deleted] = await rows<TopicId>(`DELETE FROM ${tables.studySchedules} WHERE id = ? AND owner = ? RETURNING id`, [id, owner]);
+    if (!deleted) throw new QuizError("Learning reminder not found.", 404);
+    return deleted;
+  }, true);
+}
+
+export function savePushSubscription(owner: string, subscription: { endpoint: string; keys: { p256dh: string; auth: string } }) {
+  return withDb(async ({ rows, tables }) => {
+    await rows(`INSERT INTO ${tables.pushSubscriptions}(endpoint, owner, subscription, enabled, created_at) VALUES (?, ?, ?, 1, ?)
+      ON CONFLICT(endpoint) DO UPDATE SET owner = excluded.owner, subscription = excluded.subscription, enabled = 1, created_at = excluded.created_at`,
+    [subscription.endpoint, owner, JSON.stringify(subscription), Date.now()]);
+    return { enabled: true };
+  }, true);
 }
 
 function topicKey(name: string) {
@@ -338,7 +424,7 @@ export function importQuestions(questions: (QuestionInput & { topic?: string; le
 
 function summaryQuery({ tables }: Db) {
   return `
-    SELECT q.id, q.topic_id AS "topicId", t.name AS topic, q.question, q.type, q.reviewed, q.difficulty,
+    SELECT q.id, q.topic_id AS "topicId", t.name AS topic, q.question, q.type, q.reviewed, q.error_flag AS "errorFlagged", q.difficulty,
       ql.level_id AS "levelId", l.name AS level,
       (SELECT CAST(COUNT(*) AS INTEGER) FROM ${tables.answers} a WHERE a.question_id = q.id) AS "answerCount"
     FROM ${tables.questions} q JOIN ${tables.topics} t ON t.id = q.topic_id
@@ -371,7 +457,7 @@ function filters(filter: Filter) {
 }
 
 function summary(row: SummaryRow): QuestionSummary {
-  return { ...row, reviewed: Boolean(row.reviewed) };
+  return { ...row, reviewed: Boolean(row.reviewed), errorFlagged: Boolean(row.errorFlagged) };
 }
 
 export function questionList(filter: Filter & { offset: number }): Promise<QuestionPage> {
@@ -386,7 +472,7 @@ export function questionList(filter: Filter & { offset: number }): Promise<Quest
   });
 }
 
-async function withAnswers(db: Db, items: SummaryRow[]): Promise<QuizQuestion[]> {
+async function withAnswers(db: Db, items: SummaryRow[], owner = ""): Promise<QuizQuestion[]> {
   const byQuestion = new Map<number, QuizQuestion["answers"]>();
   const batchSize = 500; // Stay below bind limits even when the round has no question limit.
   for (let offset = 0; offset < items.length; offset += batchSize) {
@@ -400,14 +486,30 @@ async function withAnswers(db: Db, items: SummaryRow[]): Promise<QuizQuestion[]>
       else byQuestion.set(questionId, [{ id, text }]);
     }
   }
-  const details = await db.rows<{ id: number; notes: string | null; mainQuestion: string | null }>(`
-    SELECT id, notes, main_question AS "mainQuestion" FROM ${db.tables.questions} WHERE id IN (${items.map(() => "?").join(", ")})`, items.map(({ id }) => id));
+  const details = await db.rows<{ id: number; notes: string | null; mainQuestion: string | null; reviewedBy: string | null }>(`
+    SELECT id, notes, main_question AS "mainQuestion", reviewed_by AS "reviewedBy" FROM ${db.tables.questions} WHERE id IN (${items.map(() => "?").join(", ")})`, items.map(({ id }) => id));
   const byId = new Map(details.map((row) => [row.id, row]));
+  const sections = await db.rows<{ questionId: number; sectionName: string }>(`
+    SELECT qs.question_id AS "questionId", s.name AS "sectionName" FROM ${db.tables.questionSections} qs
+    JOIN ${db.tables.sections} s ON s.id = qs.section_id
+    WHERE qs.question_id IN (${items.map(() => "?").join(", ")}) ORDER BY s.name, s.id`, items.map(({ id }) => id));
+  const sectionsByQuestion = new Map<number, string[]>();
+  for (const { questionId, sectionName } of sections) {
+    const current = sectionsByQuestion.get(questionId);
+    if (current) current.push(sectionName);
+    else sectionsByQuestion.set(questionId, [sectionName]);
+  }
+  const comments = owner ? await db.rows<{ questionId: number; comment: string }>(`
+    SELECT question_id AS "questionId", text AS comment FROM ${db.tables.questionComments}
+    WHERE owner = ? AND question_id IN (${items.map(() => "?").join(", ")})`, [owner, ...items.map(({ id }) => id)]) : [];
+  const commentsByQuestion = new Map(comments.map(({ questionId, comment }) => [questionId, comment]));
   return items.map((row) => ({ ...summary(row), notes: byId.get(row.id)?.notes ?? null,
-    mainQuestion: byId.get(row.id)?.mainQuestion ?? null, answers: byQuestion.get(row.id) ?? [] }));
+    mainQuestion: byId.get(row.id)?.mainQuestion ?? null, sections: sectionsByQuestion.get(row.id) ?? [],
+    reviewedBy: byId.get(row.id)?.reviewedBy?.trim() || null, comment: commentsByQuestion.get(row.id) ?? null,
+    answers: byQuestion.get(row.id) ?? [] }));
 }
 
-export function play(filter: PlayOptions) {
+export function play(filter: PlayOptions, owner = "") {
   return withDb(async (db) => {
     const { where, params } = filters(filter);
     let sectionFilter = "";
@@ -428,17 +530,35 @@ export function play(filter: PlayOptions) {
     if (filter.reviewOnly && typeof count === "number" && items.length < count) {
       throw new QuizError(`Only ${items.length} ${items.length === 1 ? "question matches" : "questions match"} these filters. Choose a smaller round.`);
     }
-    return withAnswers(db, items);
+    return withAnswers(db, items, owner);
   });
 }
 
-export function openQuestion(id: number) {
+export function openQuestion(id: number, owner = "") {
   return withDb(async (db) => {
     const items = await db.rows<SummaryRow>(`${summaryQuery(db)} WHERE q.id = ?`, [id]);
     if (!items.length) throw new QuizError("Question not found.", 404);
-    const [item] = await withAnswers(db, items);
+    const [item] = await withAnswers(db, items, owner);
     return item;
   });
+}
+
+export function saveQuestionComment(owner: string, id: number, text: string) {
+  return withDb(async ({ rows, tables }) => {
+    if (!(await rows(`SELECT 1 FROM ${tables.questions} WHERE id = ?`, [id])).length) {
+      throw new QuizError("Question not found.", 404);
+    }
+    const comment = text.trim();
+    if (!comment) {
+      await rows(`DELETE FROM ${tables.questionComments} WHERE owner = ? AND question_id = ?`, [owner, id]);
+      return { id, comment: null };
+    }
+    const [saved] = await rows<{ comment: string }>(`
+      INSERT INTO ${tables.questionComments}(owner, question_id, text) VALUES (?, ?, ?)
+      ON CONFLICT(owner, question_id) DO UPDATE SET text = excluded.text
+      RETURNING text AS comment`, [owner, id, comment]);
+    return { id, comment: saved.comment };
+  }, true);
 }
 
 function answerKey(db: Db, id: number) {
@@ -475,19 +595,25 @@ export function grade(submissions: Submission[], chatAccess = false): Promise<Re
   });
 }
 
-function updateStudy(id: number, patch: { reviewed: boolean } | { difficulty: Difficulty }): Promise<StudyStatus> {
+function updateStudy(id: number, patch: { reviewed: boolean } | { errorFlagged: boolean } | { difficulty: Difficulty }): Promise<StudyStatus> {
   return withDb(async ({ rows, tables }) => {
-    const [row] = await rows<{ reviewed: number; difficulty: Difficulty | null }>(
-      `UPDATE ${tables.questions} SET ${"reviewed" in patch ? "reviewed" : "difficulty"} = ? WHERE id = ? RETURNING reviewed, difficulty`,
-      ["reviewed" in patch ? Number(patch.reviewed) : patch.difficulty, id],
+    const column = "reviewed" in patch ? "reviewed" : "errorFlagged" in patch ? "error_flag" : "difficulty";
+    const value = "reviewed" in patch ? Number(patch.reviewed) : "errorFlagged" in patch ? Number(patch.errorFlagged) : patch.difficulty;
+    const [row] = await rows<{ reviewed: number; errorFlagged: number; difficulty: Difficulty | null }>(
+      `UPDATE ${tables.questions} SET ${column} = ? WHERE id = ? RETURNING reviewed, error_flag AS "errorFlagged", difficulty`,
+      [value, id],
     );
     if (!row) throw new QuizError("Question not found.", 404);
-    return { reviewed: Boolean(row.reviewed), difficulty: row.difficulty };
+    return { reviewed: Boolean(row.reviewed), errorFlagged: Boolean(row.errorFlagged), difficulty: row.difficulty };
   });
 }
 
 export function review(id: number, reviewed: boolean) {
   return updateStudy(id, { reviewed });
+}
+
+export function flagError(id: number, errorFlagged: boolean) {
+  return updateStudy(id, { errorFlagged });
 }
 
 export function rate(id: number, difficulty: Difficulty) {

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { MAX_EXAM_MINUTES, MAX_EXAM_QUESTIONS, MAX_POINT_UNITS } from "./exam-types";
 import {
   AI_PROVIDERS, CHAT_LANGUAGES, CHAT_HISTORY_TURNS, CHAT_REPLY_LIMIT, CHAT_USER_LIMIT, DIFFICULTIES,
-  GRADE_BATCH_SIZE, MAX_ANSWERS, MAX_REVIEW_QUESTIONS, PLAY_COUNTS,
+  GRADE_BATCH_SIZE, MAX_ANSWERS, MAX_COMMENT_LENGTH, MAX_REVIEW_QUESTIONS, PLAY_COUNTS, STUDY_FREQUENCIES,
 } from "./types";
 
 export class QuizError extends Error {
@@ -22,6 +22,15 @@ const sectionFields = {
 const sectionParent = { topicId: id, levelId: id };
 const confirmed = z.literal(true, "Confirm the deletion before continuing.");
 const difficulty = z.enum(DIFFICULTIES);
+const studyScheduleInput = z.object({
+  topicId: id, frequency: z.enum(STUDY_FREQUENCIES), weekday: z.number().int().min(0).max(6).nullable(),
+  hour: z.number().int().min(0).max(23), minute: z.number().int().min(0).max(59),
+  region: z.string().trim().min(1).max(80), notificationsEnabled: z.boolean(), enabled: z.boolean(),
+}).superRefine(({ frequency, weekday }, ctx) => {
+  if ((frequency === "weekly") !== (weekday !== null)) {
+    ctx.addIssue({ code: "custom", path: ["weekday"], message: "Choose a weekday only for a weekly reminder." });
+  }
+});
 const answerInput = z.object({
   text: z.string().trim().min(1, "Enter an answer.").max(1000, "Each answer must be 1,000 characters or fewer."),
   correct: z.boolean(),
@@ -62,8 +71,20 @@ const chatMessages = z.array(z.discriminatedUnion("role", [
 
 export const actionInput = z.discriminatedUnion("action", [
   z.object({ action: z.literal("examLibrary") }),
+  z.object({ action: z.literal("listStudySchedules") }),
+  z.object({ action: z.literal("createStudySchedule"), schedule: studyScheduleInput }),
+  z.object({ action: z.literal("updateStudySchedule"), id, schedule: studyScheduleInput }),
+  z.object({ action: z.literal("deleteStudySchedule"), id }),
+  z.object({ action: z.literal("savePushSubscription"), subscription: z.object({
+    endpoint: z.string().url().max(2000), keys: z.object({ p256dh: z.string().min(1).max(1000), auth: z.string().min(1).max(1000) }),
+  }) }),
   z.object({ action: z.literal("drawExam"), topicId: id.optional(), levelId: id.optional(),
     count: z.number().int().min(1).max(MAX_EXAM_QUESTIONS) }),
+  z.object({ action: z.literal("browseExamQuestions"), topicId: id.optional(), levelId: id.optional(), sectionId: id.optional(),
+    search: z.string().trim().max(200).optional(), limit: z.number().int().min(1).max(MAX_EXAM_QUESTIONS).default(MAX_EXAM_QUESTIONS) })
+    .refine(({ sectionId, topicId, levelId }) => !sectionId || (topicId && levelId), {
+    message: "Choose a topic and certification before filtering by session.",
+  }),
   z.object({ action: z.literal("createExam"), name: z.string().trim().min(1).max(120),
     minutes: z.number().int().positive().max(MAX_EXAM_MINUTES).nullable(),
     items: z.array(z.object({ id, section: z.string().trim().max(160), units: z.number().int().min(0).max(MAX_POINT_UNITS) }))
@@ -76,6 +97,14 @@ export const actionInput = z.discriminatedUnion("action", [
     z.object({ kind: z.literal("answer"), index: z.number().int().nonnegative(), selected: z.array(id).max(MAX_ANSWERS) }),
     z.object({ kind: z.literal("flag"), index: z.number().int().nonnegative(), flagged: z.boolean() }),
   ]) }),
+  z.object({ action: z.literal("examExplain"), attemptId: id, index: z.number().int().nonnegative(),
+    provider: z.enum(AI_PROVIDERS).optional() }),
+  z.strictObject({
+    action: z.literal("examChat"), attemptId: id, index: z.number().int().nonnegative(), provider: z.enum(AI_PROVIDERS),
+    language: z.enum(CHAT_LANGUAGES).optional(),
+    proof: z.string().length(64, "The grading proof is invalid.").regex(/^[a-f0-9]+$/u, "The grading proof is invalid."),
+    messages: chatMessages,
+  }),
   z.object({ action: z.literal("topic"), name: topicName }),
   z.object({ action: z.literal("updateTopic"), id, name: topicName }),
   z.object({ action: z.literal("level"), topicId: id, name: levelName }),
@@ -108,9 +137,14 @@ export const actionInput = z.discriminatedUnion("action", [
     path: ["count"], message: `A review round can include up to ${MAX_REVIEW_QUESTIONS} questions.`,
   }),
   z.object({ action: z.literal("open"), id }),
+  z.object({
+    action: z.literal("comment"), id,
+    comment: z.string().trim().max(MAX_COMMENT_LENGTH, `Comments must be ${MAX_COMMENT_LENGTH.toLocaleString("en-US")} characters or fewer.`),
+  }),
   z.object({ action: z.literal("grade"), submissions: z.array(submission).min(1).max(GRADE_BATCH_SIZE),
     chatAccess: z.literal(true).optional() }),
   z.object({ action: z.literal("review"), id, reviewed: z.boolean() }),
+  z.object({ action: z.literal("flagError"), id, errorFlagged: z.boolean() }),
   z.object({ action: z.literal("rate"), id, difficulty }),
   z.object({ action: z.literal("explain"), id, provider: z.enum(AI_PROVIDERS).optional() }),
   z.strictObject({
