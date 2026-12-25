@@ -15,6 +15,7 @@
   "dependencies": {
     "@fontsource-variable/manrope": "^5.2.0",
     "@fontsource-variable/playfair-display": "^5.2.0",
+    "@fontsource/press-start-2p": "^5.3.1",
     "csv-parse": "^7.0.3",
     "next": "16.4.5",
     "pg": "^8.23.1",

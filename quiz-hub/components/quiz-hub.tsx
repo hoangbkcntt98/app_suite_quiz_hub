@@ -25,22 +25,23 @@ const empty: Dashboard = {
 function Hero() {
   return <section className="hero">
     <div className="hero-content">
-      <p className="eyebrow hero-kicker"><span /> YOUR STUDY SPACE</p>
-      <h1>Study one question.<br /><em>Make it stick.</em></h1>
-      <p>Build quizzes by topic, flip cards to check your answers, and save questions to revisit later.</p>
+      <p className="eyebrow hero-kicker"><span>✦</span> YOUR COZY STUDY SPACE</p>
+      <h1>Small steps.<br /><em>Big brain energy.</em></h1>
+      <p>Pick a topic, flip a card, learn something new. Your little corner for curious minds.</p>
     </div>
     <div className="hero-art" aria-hidden="true">
-      <span className="art-orbit orbit-one" /><span className="art-orbit orbit-two" />
-      <span className="art-spark art-spark-one">✦</span><span className="art-spark art-spark-two">✧</span>
-      <div className="art-card art-back"><span>QH / 03</span></div>
-      <div className="art-card art-middle"><span>QH / 02</span></div>
-      <div className="art-card art-front">
-        <span className="art-label">QH / FLASHCARD</span>
-        <span className="art-question">?</span>
-        <span className="art-card-bottom"><span>01 / 10</span><Icon name="flip" size={18} /></span>
+      <span className="pixel-spark spark-one">✦</span>
+      <span className="pixel-spark spark-two">+</span>
+      <div className="pixel-note note-back">REVIEW<br />LATER!</div>
+      <div className="pixel-note note-front"><span>Q</span><small>YOU GOT THIS!</small></div>
+      <div className="pixel-computer">
+        <div className="computer-top"><i /><i /><i /><span>QUIZ.EXE</span></div>
+        <div className="computer-screen"><span className="pixel-face">•‿•</span><strong>READY TO LEARN?</strong><span className="screen-cursor">PRESS START _</span></div>
+        <div className="computer-base"><i /><i /><i /></div>
       </div>
+      <div className="pixel-keyboard"><i /><i /><i /><i /><i /><i /><i /><i /></div>
     </div>
-    <span className="hero-index" aria-hidden="true">STUDY DECK <span>01</span></span>
+    <span className="hero-index" aria-hidden="true">STUDY ROOM <span>01</span></span>
   </section>;
 }
 
@@ -188,7 +189,7 @@ function PlayPanel({ dashboard, loading, start, navigate, openBank }: {
       </section>
       <aside className="panel shelf">
         <div className="panel-title">
-          <div><p className="eyebrow">LIBRARY</p><h2>Your quiz library</h2></div>
+          <div><p className="eyebrow">02 / YOUR STASH</p><h2>Study stats</h2></div>
           <span className="shelf-mark" aria-hidden="true"><Icon name="bank" size={23} /></span>
         </div>
         <dl className="stat-row">
@@ -196,9 +197,17 @@ function PlayPanel({ dashboard, loading, start, navigate, openBank }: {
           <div><dt>Questions</dt><dd>{dashboard.totals.questions}</dd></div>
           <div><dt>Saved</dt><dd>{dashboard.totals.reviews}</dd></div>
         </dl>
+        <div className="stash-note"><span aria-hidden="true">✦</span><p>Every card you save is a little gift to future you.</p></div>
+      </aside>
+      <aside className="panel quick-actions">
+        <div className="panel-title">
+          <div><p className="eyebrow">03 / SHORTCUTS</p><h2>Quick actions</h2></div>
+          <span className="feature-icon" aria-hidden="true"><Icon name="spark" size={22} /></span>
+        </div>
         <QuickLink icon="topics" title="Create a topic" detail="Organize questions by subject" onClick={() => navigate("topics")} />
         <QuickLink icon="upload" title="Import questions" detail="From a JSON or CSV file" onClick={() => openBank("import")} />
         <QuickLink icon="bookmark" title="Review deck" detail="Revisit your saved questions" onClick={() => navigate("review")} />
+        <p className="quick-note"><span aria-hidden="true">▦</span> Tiny steps. Real progress.</p>
       </aside>
     </div>
   </>;

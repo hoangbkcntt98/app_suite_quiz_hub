@@ -29,7 +29,7 @@ export type IconName = keyof typeof icons;
 
 export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icons[name]}</svg>;
+    strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">{icons[name]}</svg>;
 }
 
 export const labels: Record<Difficulty, string> = { easy: "Easy", medium: "Medium", hard: "Hard" };
