@@ -112,7 +112,7 @@ function SectionManager({ topicId, levelId, levelName, deletion, onManageQuestio
                 setEditing((current) => current === section.id ? null : current);
                 setFeedback({ message: `Deleted section "${section.sectionName}".` });
               },
-            }}>Delete</DeleteButton>
+            }} />
           </div>
         </div>
         {editing === section.id && <SectionForm section={section} busy={busy} error={formError} save={save} close={() => choose(null)} />}

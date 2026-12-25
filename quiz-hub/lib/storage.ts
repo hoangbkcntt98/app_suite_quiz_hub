@@ -266,6 +266,12 @@ async function syncPostgresIdentitySequences(client: PoolClient, tables: Tables)
     FROM sequence_rows`, identities);
 }
 
+function isPostgresIdentityCollision(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+  const { code, constraint } = error as { code?: unknown; constraint?: unknown };
+  return code === "23505" && typeof constraint === "string" && constraint.endsWith("_pkey");
+}
+
 function postgresRows(client: PoolClient): Db["rows"] {
   return async <T>(sql: string, values: SQLInputValue[] = []) => {
     let index = 0;
@@ -282,9 +288,16 @@ export async function withDb<T>(run: (db: Db) => Promise<T>, transactional = fal
     const client = await store.pool.connect();
     try {
       const db: Db = { tables: store.tables, rows: postgresRows(client), forUpdate: "FOR UPDATE" };
-      return transactional
-        ? await inTransaction((sql) => client.query(sql), "BEGIN", () => run(db))
-        : await run(db);
+      if (!transactional) return run(db);
+      try {
+        return await inTransaction((sql) => client.query(sql), "BEGIN", () => run(db));
+      } catch (error) {
+        if (!isPostgresIdentityCollision(error)) throw error;
+        // Another importer may have inserted explicit IDs after app startup.
+        console.warn("Quiz Hub: resynchronizing PostgreSQL identity sequences after a primary-key collision.");
+        await syncPostgresIdentitySequences(client, store.tables);
+        return inTransaction((sql) => client.query(sql), "BEGIN", () => run(db));
+      }
     } finally {
       client.release();
     }

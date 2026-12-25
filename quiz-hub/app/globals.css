@@ -675,6 +675,8 @@ input::placeholder, textarea::placeholder { color: #8b8094; }
 }
 .icon-button:not(:disabled):hover { background: var(--lavender-light); }
 .icon-button:not(:disabled):active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--shadow); }
+.icon-button.danger { color: #773846; background: #ffe1e5; }
+.icon-button.danger:not(:disabled):hover { background: var(--pink); }
 .bookmark.bookmarked { color: var(--ink); background: var(--yellow); border-color: var(--line); }
 .import-help { border: 1.5px solid var(--line); border-radius: 6px; background: var(--lavender-light); color: var(--pine-dark); }
 .upload-zone { border: 1.5px dashed var(--pine); border-radius: 6px; background: #f6efff; }

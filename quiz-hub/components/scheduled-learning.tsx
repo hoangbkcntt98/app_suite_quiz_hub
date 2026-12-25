@@ -165,7 +165,9 @@ export function ScheduledLearning({ topics, pushEnabled, pushPublicKey }: {
               <small>{schedule.notificationsEnabled ? "Push notification on" : "Push notification off"}</small></div>
             <div className="schedule-actions"><button type="button" className="button secondary small" disabled={busy}
               onClick={() => { setEditing(schedule.id); setDraft(fromSchedule(schedule)); setError(""); setNotice(""); }}>Edit</button>
-              <button type="button" className="button danger small" disabled={busy} onClick={() => void remove(schedule.id)}>Delete</button></div>
+              <button type="button" className="icon-button danger compact" disabled={busy}
+                aria-label={`Delete learning reminder for ${schedule.topic}`} title="Delete reminder"
+                onClick={() => void remove(schedule.id)}><Icon name="trash" size={16} /></button></div>
           </article>)}</div>}
       </section>
     </div>

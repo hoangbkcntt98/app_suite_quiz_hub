@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { MAX_EXAM_MINUTES, MAX_EXAM_QUESTIONS, MAX_POINT_UNITS, type ExamDraftQuestion, type ExamInfo } from "@/lib/exam-types";
 import type { LevelSection, Topic } from "@/lib/types";
-import { api, errorMessage, Field, LevelSelect, Notice, SectionHeading } from "./ui";
+import { api, errorMessage, Field, Icon, LevelSelect, Notice, SectionHeading } from "./ui";
 
 type Draft = ExamDraftQuestion & { section: string; points: string };
 type BuildMode = "draw" | "manual";
@@ -198,8 +198,9 @@ export function ExamBuilder({ topics, close, saved }: { topics: Topic[]; close: 
           <p className="muted">Keep a bank session or enter your own. You can override points on any question.</p>
           <datalist id="exam-sections">{choices.map((s) => <option key={s} value={s} />)}</datalist>
           {items.map((q, i) => <div key={q.id} className="exam-row form-stack">
-            <div className="exam-item-title"><p><strong>{i + 1}.</strong> {q.question}</p><button type="button" className="button secondary small" disabled={busy}
-              onClick={() => setItems((old) => old.filter(({ id }) => id !== q.id))}>Remove</button></div>
+            <div className="exam-item-title"><p><strong>{i + 1}.</strong> {q.question}</p><button type="button" className="icon-button danger compact" disabled={busy}
+              aria-label={`Remove question ${i + 1} from exam`} title="Remove question"
+              onClick={() => setItems((old) => old.filter(({ id }) => id !== q.id))}><Icon name="trash" size={16} /></button></div>
             <div className="field-grid">
               <Field label={`Session for Q${i + 1}`}><input form="exam-details" list="exam-sections" value={q.section} maxLength={160}
                 onChange={(e) => change(i, { section: e.target.value })} /></Field>

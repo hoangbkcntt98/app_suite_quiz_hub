@@ -67,7 +67,7 @@ function TopicLevels({ topic, refresh, onChoose, onManageQuestions, deletion }: 
           input: { action: "deleteLevel", topicId: topic.id, id: level.id },
           name: `“${level.name}” from the topic “${topic.name}”`,
           impact: "Its sections will also be deleted. The questions will stay in this topic and become unassigned.",
-        }}>Delete</DeleteButton>
+        }} />
       </div>
       <LevelSections topicId={topic.id} levelId={level.id} levelName={level.name} deletion={deletion}
         onManageQuestions={() => onManageQuestions(topic.id, level.id)} />
@@ -155,7 +155,7 @@ export function TopicsPanel({ topics, refresh, onChoose, onManageQuestions, dele
               input: { action: "deleteTopic", id: topic.id },
               name: `the topic “${topic.name}”`,
               impact: "This will also delete all levels, certifications, sections, questions, answers, and saved explanations in this topic.",
-            }}>Delete topic</DeleteButton>
+            }} />
             </div>
           </div>
           <TopicLevels topic={topic} refresh={refresh} onChoose={onChoose} onManageQuestions={onManageQuestions} deletion={deletion} />
@@ -319,7 +319,8 @@ function QuestionForm({ topics, initialTopic, initialLevel, refresh, onTopics }:
       onClick={() => void generateImage()}><Icon name="spark" size={16} /> {mediaBusy === "image" ? "Generating image…" : "Generate image"}</button>
     {image && <div className="question-image-preview">
       <Image src={image} alt="Question image preview" width={1280} height={720} unoptimized />
-      <button type="button" className="button secondary small" onClick={() => setImage("")}>Remove image</button>
+      <button type="button" className="icon-button danger compact" aria-label="Remove image" title="Remove image"
+        onClick={() => setImage("")}><Icon name="trash" size={16} /></button>
     </div>}
     <Field label="Video prompt (optional)" hint="Video generation can take up to two minutes.">
       <textarea maxLength={4000} rows={3} value={videoPrompt} disabled={mediaBusy !== null}
@@ -329,7 +330,8 @@ function QuestionForm({ topics, initialTopic, initialLevel, refresh, onTopics }:
       onClick={() => void generateVideo()}><Icon name="spark" size={16} /> {mediaBusy === "video" ? "Generating video…" : "Generate video"}</button>
     {videoUrl && <div className="question-video-preview">
       <video src={videoUrl} controls preload="metadata">Your browser cannot play this video.</video>
-      <button type="button" className="button secondary small" onClick={() => setVideoUrl("")}>Remove video</button>
+      <button type="button" className="icon-button danger compact" aria-label="Remove video" title="Remove video"
+        onClick={() => setVideoUrl("")}><Icon name="trash" size={16} /></button>
     </div>}
     <Field label="Question"><textarea required maxLength={2000} rows={3} value={question}
       onChange={(event) => setQuestion(event.target.value)} placeholder="Enter your question…" /></Field>
@@ -555,7 +557,7 @@ function QuestionList({ topics, initialTopic = "", initialLevel = "", reviewOnly
             input: { action: "deleteQuestion", topicId: item.topicId, id: item.id },
             name: `question #${item.id}, “${item.question},” from the topic “${item.topic}”`,
             impact: "Only this question, its answers, its saved explanations, and its assignments will be deleted.",
-          }}>Delete question</DeleteButton>}
+          }} />}
         </div>
         {!reviewOnly && <button className="inline-link level-edit-toggle" type="button" disabled={busy !== null}
           aria-expanded={editingLevel === item.id} onClick={() => setEditingLevel(editingLevel === item.id ? null : item.id)}>

@@ -15,6 +15,7 @@ const icons = {
   upload: <><path d="M12 16V3m-4 4 4-4 4 4" /><path d="M4 15v5h16v-5" /></>,
   check: <path d="m5 12 4 4L19 6" />,
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6" /></>,
   spark: <><path d="M12 2c0 6-4 10-10 10 6 0 10 4 10 10 0-6 4-10 10-10-6 0-10-4-10-10Z" /><path d="M20 2v5m-2.5-2.5h5" /></>,
   shuffle: <><path d="M3 6h3c4 0 6 12 10 12h5m-4-4 4 4-4 4M3 18h3c1.5 0 2.7-1.7 3.7-3.8M14 7.8C14.7 6.7 15.3 6 16 6h5m-4-4 4 4-4 4" /></>,
   search: <><circle cx="10.8" cy="10.8" r="5.8" /><path d="m15 15 4 4" /></>,
@@ -101,9 +102,10 @@ export type DeleteTarget = {
 };
 export type DeleteControls = { disabled: boolean; confirm: (target: DeleteTarget) => void };
 
-export function DeleteButton({ controls, target, children }: { controls: DeleteControls; target: DeleteTarget; children: string }) {
-  return <button type="button" className="button danger small" disabled={controls.disabled}
-    aria-label={`Delete ${target.name}`} onClick={() => controls.confirm(target)}>{children}</button>;
+export function DeleteButton({ controls, target }: { controls: DeleteControls; target: DeleteTarget }) {
+  const label = `Delete ${target.name}`;
+  return <button type="button" className="icon-button danger compact" disabled={controls.disabled}
+    aria-label={label} title={label} onClick={() => controls.confirm(target)}><Icon name="trash" size={16} /></button>;
 }
 
 export function Notice({ children, error }: { children: ReactNode; error?: boolean }) {

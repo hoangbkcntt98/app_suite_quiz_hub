@@ -74,7 +74,10 @@ function DeleteDialog({ target, busy, error, cancel, submit }: {
     {error && <Notice error>{error}</Notice>}
     <div className="delete-actions">
       <button className="button secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>
-      <button className="button danger" type="button" disabled={busy} onClick={submit}>{busy ? "Deleting…" : "Delete"}</button>
+      <button className="icon-button danger" type="button" disabled={busy} onClick={submit}
+        aria-label={busy ? "Deleting" : "Confirm deletion"} title={busy ? "Deleting…" : "Confirm deletion"}>
+        <Icon name={busy ? "clock" : "trash"} size={18} />
+      </button>
     </div>
   </dialog>;
 }
