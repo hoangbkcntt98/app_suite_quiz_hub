@@ -2,7 +2,7 @@ import { z } from "zod";
 import { MAX_EXAM_MINUTES, MAX_EXAM_QUESTIONS, MAX_POINT_UNITS } from "./exam-types";
 import {
   AI_PROVIDERS, CHAT_LANGUAGES, CHAT_HISTORY_TURNS, CHAT_REPLY_LIMIT, CHAT_USER_LIMIT, DIFFICULTIES,
-  GRADE_BATCH_SIZE, MAX_ANSWERS, MAX_COMMENT_LENGTH, MAX_REVIEW_QUESTIONS, PLAY_COUNTS, STUDY_FREQUENCIES,
+  GRADE_BATCH_SIZE, MAX_ANSWERS, MAX_COMMENT_LENGTH, MAX_MEDIA_PROMPT_LENGTH, MAX_QUESTION_IMAGE_BYTES, MAX_REVIEW_QUESTIONS, PLAY_COUNTS, STUDY_FREQUENCIES,
 } from "./types";
 
 export class QuizError extends Error {
@@ -36,10 +36,27 @@ const answerInput = z.object({
   correct: z.boolean(),
   note: z.string().trim().max(2000, "Notes must be 2,000 characters or fewer.").optional(),
 });
+const dataQuestionImage = z.string()
+  .regex(/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]*={0,2}$/u, "Use a PNG, JPEG, GIF, or WebP image.")
+  .refine((value) => {
+    const encoded = value.slice(value.indexOf(",") + 1);
+    const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+    return encoded.length * 3 / 4 - padding <= MAX_QUESTION_IMAGE_BYTES;
+  }, `Images must be ${MAX_QUESTION_IMAGE_BYTES / (1024 * 1024)} MB or smaller.`);
+const questionImage = z.union([
+  dataQuestionImage,
+  z.string().url("Image URL is invalid.").max(8000, "Image URL is too long."),
+]);
+const mediaPrompt = z.string().trim().max(MAX_MEDIA_PROMPT_LENGTH,
+  `Prompts must be ${MAX_MEDIA_PROMPT_LENGTH.toLocaleString("en-US")} characters or fewer.`);
 
 export const questionInput = z.object({
   question: z.string().trim().min(1, "Enter a question.").max(2000, "The question must be 2,000 characters or fewer."),
   mainQuestion: z.string().trim().max(20000, "Main question must be 20,000 characters or fewer.").optional(),
+  image: questionImage.optional(),
+  imagePrompt: mediaPrompt.optional(),
+  videoPrompt: mediaPrompt.optional(),
+  videoUrl: z.string().url("Video URL is invalid.").max(8000, "Video URL is too long.").optional(),
   type: z.enum(["single", "multiple"]),
   answers: z.array(answerInput).min(2, "Add at least two answer options.").max(MAX_ANSWERS, "Add no more than ten answer options."),
 }).superRefine(({ type, answers }, ctx) => {
@@ -116,6 +133,8 @@ export const actionInput = z.discriminatedUnion("action", [
   z.object({ action: z.literal("listQuestionSections"), ...sectionParent, questionId: id }),
   z.object({ action: z.literal("setQuestionSection"), ...sectionParent, questionId: id, sectionId: id, assigned: z.boolean() }),
   z.object({ action: z.literal("create"), topicId: id, levelId: id, question: questionInput }),
+  z.object({ action: z.literal("generateImage"), prompt: mediaPrompt.min(1, "Enter an image prompt.") }),
+  z.object({ action: z.literal("generateVideo"), prompt: mediaPrompt.min(1, "Enter a video prompt.") }),
   z.object({ action: z.literal("deleteTopic"), id, confirmed }),
   z.object({ action: z.literal("deleteLevel"), topicId: id, id, confirmed }),
   z.object({ action: z.literal("deleteQuestion"), topicId: id, id, confirmed }),

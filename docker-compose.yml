@@ -111,6 +111,8 @@ services:
       BATCH_JOB_WORKSPACE_ROOT: /app
       BATCH_JOB_DB_SCHEMA: app_suite
       BATCH_SUBTASK_DB_SCHEMA: app_suite
+    volumes:
+      - ./batch-job-management/jobs/logs:/app/jobs/logs:ro
     ports:
       - "127.0.0.1:3008:3000"
     depends_on:

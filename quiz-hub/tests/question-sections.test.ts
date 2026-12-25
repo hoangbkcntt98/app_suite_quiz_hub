@@ -68,7 +68,8 @@ test("SQLite section membership upgrades, validates, filters, and cleans up synt
   `);
   const storedTables = ["topics", "topic_levels", "level_sections", "questions", "question_levels", "answers", "explanations"];
   const snapshot = () => storedTables.map((table) => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map((row) => {
-    if (table === "questions") return Object.fromEntries(Object.entries(row).filter(([key]) => !["notes", "main_question", "reviewed_by", "error_flag"].includes(key)));
+    if (table === "questions") return Object.fromEntries(Object.entries(row).filter(([key]) =>
+      !["notes", "main_question", "image", "image_prompt", "video_prompt", "video_url", "reviewed_by", "error_flag"].includes(key)));
     return row;
   }));
   const links = () => db.prepare("SELECT * FROM question_sections ORDER BY question_id, section_id").all();
@@ -254,7 +255,7 @@ test("PostgreSQL uses additive scoped constraints and parameterized membership t
     sql: 'SELECT id FROM "synthetic".quiz_hub_level_sections WHERE topic_id = $1 AND level_id = $2 AND id = $3 FOR UPDATE',
     values: [11, 22, 44],
   };
-  assert.deepEqual(queries.slice(10), [
+  assert.deepEqual(queries.slice(14), [
     { sql: "BEGIN", values: undefined }, assignmentLock, sectionLock,
     {
       sql: 'INSERT INTO "synthetic".quiz_hub_question_sections(question_id, topic_id, level_id, section_id) VALUES ($1, $2, $3, $4) ON CONFLICT(question_id, section_id) DO NOTHING',

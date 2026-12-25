@@ -61,7 +61,7 @@ export function browseExamQuestions(filter: {
   });
 }
 
-type Snapshot = Pick<ExamCard, "question" | "topic" | "type" | "mainQuestion"> & {
+type Snapshot = Pick<ExamCard, "question" | "topic" | "type" | "mainQuestion" | "image" | "videoUrl"> & {
   answers: { id: number; text: string; correct: boolean; note: string | null }[];
 };
 
@@ -71,7 +71,7 @@ export function createExam(name: string, minutes: number | null, items: ExamItem
     const ids = items.map((item) => item.id);
     const bank = await rows<Omit<Snapshot, "answers"> & {
       id: number; answerId: number; text: string; correct: number; note: string | null;
-    }>(`SELECT q.id, q.question, q.type, q.main_question AS "mainQuestion", t.name AS topic,
+    }>(`SELECT q.id, q.question, q.type, q.main_question AS "mainQuestion", q.image, q.video_url AS "videoUrl", t.name AS topic,
       a.id AS "answerId", a.text, a.correct, a.note FROM ${t.questions} q JOIN ${t.topics} t ON t.id = q.topic_id
       JOIN ${t.answers} a ON a.question_id = q.id WHERE q.id IN (${binds(ids)}) ORDER BY q.id, a.position`, ids);
     const snapshots = new Map<number, Snapshot>();

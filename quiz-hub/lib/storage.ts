@@ -57,7 +57,7 @@ function schemaSql(tables: Tables, postgres: boolean) {
       reviewed INTEGER NOT NULL DEFAULT 0 CHECK(reviewed IN (0, 1)),
       error_flag INTEGER NOT NULL DEFAULT 0 CHECK(error_flag IN (0, 1)),
       difficulty TEXT CHECK(difficulty IN ('easy', 'medium', 'hard')),
-      notes TEXT, main_question TEXT, reviewed_by TEXT
+      notes TEXT, main_question TEXT, image TEXT, image_prompt TEXT, video_prompt TEXT, video_url TEXT, reviewed_by TEXT
     ) ${strict};
     CREATE INDEX IF NOT EXISTS ${indexPrefix}questions_topic_idx ON ${questions}(topic_id);
     CREATE INDEX IF NOT EXISTS ${indexPrefix}questions_review_idx ON ${questions}(reviewed, difficulty) WHERE reviewed = 1;
@@ -141,6 +141,18 @@ function sqlite() {
       if (!db.prepare("PRAGMA table_info(questions)").all().some((column) => column.name === "main_question")) {
         db.exec("ALTER TABLE questions ADD COLUMN main_question TEXT;");
       }
+      if (!db.prepare("PRAGMA table_info(questions)").all().some((column) => column.name === "image")) {
+        db.exec("ALTER TABLE questions ADD COLUMN image TEXT;");
+      }
+      if (!db.prepare("PRAGMA table_info(questions)").all().some((column) => column.name === "image_prompt")) {
+        db.exec("ALTER TABLE questions ADD COLUMN image_prompt TEXT;");
+      }
+      if (!db.prepare("PRAGMA table_info(questions)").all().some((column) => column.name === "video_prompt")) {
+        db.exec("ALTER TABLE questions ADD COLUMN video_prompt TEXT;");
+      }
+      if (!db.prepare("PRAGMA table_info(questions)").all().some((column) => column.name === "video_url")) {
+        db.exec("ALTER TABLE questions ADD COLUMN video_url TEXT;");
+      }
       if (!db.prepare("PRAGMA table_info(questions)").all().some((column) => column.name === "reviewed_by")) {
         db.exec("ALTER TABLE questions ADD COLUMN reviewed_by TEXT;");
       }
@@ -219,6 +231,10 @@ function initPostgres(store: Postgres) {
         await client.query(schemaSql(store.tables, true));
         await client.query(`ALTER TABLE ${store.tables.questions} ADD COLUMN IF NOT EXISTS notes TEXT`);
         await client.query(`ALTER TABLE ${store.tables.questions} ADD COLUMN IF NOT EXISTS main_question TEXT`);
+        await client.query(`ALTER TABLE ${store.tables.questions} ADD COLUMN IF NOT EXISTS image TEXT`);
+        await client.query(`ALTER TABLE ${store.tables.questions} ADD COLUMN IF NOT EXISTS image_prompt TEXT`);
+        await client.query(`ALTER TABLE ${store.tables.questions} ADD COLUMN IF NOT EXISTS video_prompt TEXT`);
+        await client.query(`ALTER TABLE ${store.tables.questions} ADD COLUMN IF NOT EXISTS video_url TEXT`);
         await client.query(`ALTER TABLE ${store.tables.questions} ADD COLUMN IF NOT EXISTS reviewed_by TEXT`);
         await client.query(`ALTER TABLE ${store.tables.questions} ADD COLUMN IF NOT EXISTS error_flag INTEGER NOT NULL DEFAULT 0 CHECK(error_flag IN (0, 1))`);
         await client.query(`CREATE INDEX IF NOT EXISTS quiz_hub_questions_error_flag_idx ON ${store.tables.questions}(error_flag) WHERE error_flag = 1`);

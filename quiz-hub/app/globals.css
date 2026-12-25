@@ -303,6 +303,14 @@ textarea.note-input { min-height: 33px; padding-block: 6px; font-size: .79rem; }
 .main-question { margin: 9px 0 12px; padding: 10px 12px; border: 1px solid #d8dfd1; border-radius: 9px; background: #fffefa; }
 .main-question summary { cursor: pointer; font-weight: 800; color: var(--pine); }
 .main-question p { margin: 9px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.question-image, .question-image-preview img { display: block; width: min(100%, 640px); height: auto; max-height: 440px; object-fit: contain; border: 1px solid #d8dfd1; border-radius: 9px; background: #fffefa; }
+.question-image { margin: 9px auto 12px; }
+.question-image-preview { display: grid; gap: 8px; justify-items: start; }
+.question-image-preview img { max-height: 260px; }
+.question-video, .question-video-preview video { display: block; width: min(100%, 640px); max-height: 440px; border: 1px solid #d8dfd1; border-radius: 9px; background: #fffefa; }
+.question-video { margin: 9px auto 12px; }
+.question-video-preview { display: grid; gap: 8px; justify-items: start; }
+.question-video-preview video { max-height: 260px; }
 .study-question:focus, .score-card h1:focus { outline: 0; }
 .possible-answers { display: grid; gap: 7px; }
 .possible-answers legend { margin-bottom: 7px; color: var(--muted); }

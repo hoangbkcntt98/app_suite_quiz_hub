@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { gradeInBatches } from "@/lib/session-grading";
 import {
@@ -195,6 +196,8 @@ export function QuizSession({ initial, aiProviders, aiDefaultProvider, close, re
           </div>
         </div>
         <p className="eyebrow">{back ? "BACK / ANSWERS" : "FRONT / QUESTION"}</p>
+        {current.image && <Image className="question-image" src={current.image} alt="Question illustration" width={1280} height={720} unoptimized />}
+        {current.videoUrl && <video className="question-video" src={current.videoUrl} controls preload="metadata">Your browser cannot play this video.</video>}
         {current.mainQuestion?.trim() && <details className="main-question" key={current.id}>
           <summary>MainQuestion</summary><p>{current.mainQuestion}</p>
         </details>}

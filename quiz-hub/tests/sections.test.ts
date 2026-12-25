@@ -77,7 +77,8 @@ test("SQLite upgrades an old schema, scopes section CRUD, and cascades only owne
   const schema = () => fixture.prepare("SELECT type, name, sql FROM sqlite_schema ORDER BY name").all();
   const existingSchema = schema();
   const data = (...tables: string[]) => tables.map((table) => fixture.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map((row) => {
-    if (table === "questions") return Object.fromEntries(Object.entries(row).filter(([key]) => !["notes", "main_question", "reviewed_by", "error_flag"].includes(key)));
+    if (table === "questions") return Object.fromEntries(Object.entries(row).filter(([key]) =>
+      !["notes", "main_question", "image", "image_prompt", "video_prompt", "video_url", "reviewed_by", "error_flag"].includes(key)));
     return row;
   }));
   const existingTables = ["topics", "topic_levels", "questions", "question_levels", "answers", "explanations"];
@@ -210,15 +211,17 @@ test("PostgreSQL startup submits the additive DDL under the existing schema lock
   await checkDb();
   await checkDb();
   assert.equal(releases, 3);
-  assert.deepEqual(queries.map(({ sql }) => sql.trim().split(/\s/u)[0]), ["BEGIN", "SELECT", "CREATE", "ALTER", "ALTER", "ALTER", "ALTER", "CREATE", "WITH", "COMMIT", "SELECT", "SELECT"]);
+  assert.deepEqual(queries.map(({ sql }) => sql.trim().split(/\s/u)[0]), [
+    "BEGIN", "SELECT", "CREATE", "ALTER", "ALTER", "ALTER", "ALTER", "ALTER", "ALTER", "ALTER", "ALTER", "CREATE", "WITH", "COMMIT", "SELECT", "SELECT",
+  ]);
   assert.deepEqual(queries[1], { sql: "SELECT pg_advisory_xact_lock(hashtext($1))", values: ["quiz-hub:synthetic"] });
   const ddl = queries[2].sql;
   assert.match(ddl, /CREATE TABLE IF NOT EXISTS "synthetic"\.quiz_hub_level_sections \(/u);
   assert.match(ddl, /percentage DOUBLE PRECISION CHECK\(percentage BETWEEN 0 AND 100\)/u);
   assert.match(ddl, /FOREIGN KEY \(level_id, topic_id\) REFERENCES "synthetic"\.quiz_hub_topic_levels\(id, topic_id\) ON DELETE CASCADE/u);
   assert.match(ddl, /CREATE UNIQUE INDEX IF NOT EXISTS quiz_hub_level_sections_name_idx ON "synthetic"\.quiz_hub_level_sections\(topic_id, level_id, name_key\)/u);
-  assert.match(queries[8].sql, /pg_sequence_last_value/u);
-  assert.deepEqual(queries[8].values, [
+  assert.match(queries[12].sql, /pg_sequence_last_value/u);
+  assert.deepEqual(queries[12].values, [
     '"synthetic".quiz_hub_topics', '"synthetic".quiz_hub_topic_levels', '"synthetic".quiz_hub_level_sections',
     '"synthetic".quiz_hub_questions', '"synthetic".quiz_hub_answers', '"synthetic".quiz_hub_exams', '"synthetic".quiz_hub_exam_attempts',
     '"synthetic".quiz_hub_study_schedules',

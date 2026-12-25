@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import Image from "next/image";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
-  DIFFICULTIES, MAX_ANSWERS, MAX_IMPORT_BYTES, MAX_REVIEW_QUESTIONS, QUESTION_PAGE_SIZE, lastQuestionPageOffset,
+  DIFFICULTIES, MAX_ANSWERS, MAX_IMPORT_BYTES, MAX_QUESTION_IMAGE_BYTES, MAX_REVIEW_QUESTIONS, QUESTION_PAGE_SIZE, lastQuestionPageOffset,
   type AnswerInput, type Difficulty, type QuestionPage, type QuestionSummary, type QuestionType, type Topic, type TopicLevel,
 } from "@/lib/types";
 import { LevelSections } from "./level-sections";
@@ -165,6 +166,16 @@ export function TopicsPanel({ topics, refresh, onChoose, onManageQuestions, dele
 }
 
 const blanks = (length = 2): AnswerInput[] => Array.from({ length }, () => ({ text: "", correct: false, note: "" }));
+const questionImageTypes = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+function readImage(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read the image."));
+    reader.onerror = () => reject(new Error("Could not read the image."));
+    reader.readAsDataURL(file);
+  });
+}
 
 function QuestionForm({ topics, initialTopic, initialLevel, refresh, onTopics }: {
   topics: Topic[]; initialTopic: string; initialLevel: string; refresh: () => void; onTopics: () => void;
@@ -174,10 +185,16 @@ function QuestionForm({ topics, initialTopic, initialLevel, refresh, onTopics }:
   const [type, setType] = useState<QuestionType>("single");
   const [question, setQuestion] = useState("");
   const [mainQuestion, setMainQuestion] = useState("");
+  const [image, setImage] = useState("");
+  const [imagePrompt, setImagePrompt] = useState("");
+  const [videoPrompt, setVideoPrompt] = useState("");
+  const [videoUrl, setVideoUrl] = useState("");
   const [answers, setAnswers] = useState(blanks);
   const [busy, setBusy] = useState(false);
+  const [mediaBusy, setMediaBusy] = useState<"image" | "video" | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const imageInput = useRef<HTMLInputElement>(null);
   const selected = topics.find((item) => String(item.id) === selectedTopic);
   const topic = selected ?? topics[0];
   const topicId = String(topic?.id ?? "");
@@ -194,9 +211,18 @@ function QuestionForm({ topics, initialTopic, initialLevel, refresh, onTopics }:
     if (!topicId || !levelId) { setError("Select a topic and a level or certification before saving the question."); return; }
     setBusy(true);
     try {
-      await api({ action: "create", topicId: Number(topicId), levelId: Number(levelId), question: { type, question, mainQuestion, answers } });
+      await api({
+        action: "create", topicId: Number(topicId), levelId: Number(levelId),
+        question: { type, question, mainQuestion, image: image || undefined, imagePrompt: imagePrompt || undefined,
+          videoPrompt: videoPrompt || undefined, videoUrl: videoUrl || undefined, answers },
+      });
       setQuestion("");
       setMainQuestion("");
+      setImage("");
+      setImagePrompt("");
+      setVideoPrompt("");
+      setVideoUrl("");
+      if (imageInput.current) imageInput.current.value = "";
       setAnswers(blanks());
       setSuccess("Question saved to the question bank.");
       refresh();
@@ -204,6 +230,54 @@ function QuestionForm({ topics, initialTopic, initialLevel, refresh, onTopics }:
       setError(errorMessage(error));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function selectImage(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setError("");
+    if (!questionImageTypes.has(file.type)) {
+      setError("Choose a PNG, JPEG, GIF, or WebP image.");
+      return;
+    }
+    if (file.size > MAX_QUESTION_IMAGE_BYTES) {
+      setError("Images must be 1 MB or smaller.");
+      return;
+    }
+    try {
+      setImage(await readImage(file));
+    } catch (error) {
+      setError(errorMessage(error));
+    }
+  }
+
+  async function generateImage() {
+    if (!imagePrompt.trim()) { setError("Enter an image prompt first."); return; }
+    setError(""); setSuccess(""); setMediaBusy("image");
+    try {
+      const result = await api<{ image: string }>({ action: "generateImage", prompt: imagePrompt });
+      setImage(result.image);
+      setSuccess("Image generated. Review it, then save the question.");
+    } catch (error) {
+      setError(errorMessage(error));
+    } finally {
+      setMediaBusy(null);
+    }
+  }
+
+  async function generateVideo() {
+    if (!videoPrompt.trim()) { setError("Enter a video prompt first."); return; }
+    setError(""); setSuccess(""); setMediaBusy("video");
+    try {
+      const result = await api<{ videoUrl: string }>({ action: "generateVideo", prompt: videoPrompt });
+      setVideoUrl(result.videoUrl);
+      setSuccess("Video generated. Review it, then save the question.");
+    } catch (error) {
+      setError(errorMessage(error));
+    } finally {
+      setMediaBusy(null);
     }
   }
 
@@ -234,6 +308,29 @@ function QuestionForm({ topics, initialTopic, initialLevel, refresh, onTopics }:
     </select></Field>
     <Field label="Main question (optional)"><textarea maxLength={20000} rows={5} value={mainQuestion}
       onChange={(event) => setMainQuestion(event.target.value)} placeholder="Shared passage or context…" /></Field>
+    <Field label="Image (optional)" hint="PNG, JPEG, GIF, or WebP; up to 1 MB.">
+      <input ref={imageInput} type="file" accept="image/png,image/jpeg,image/gif,image/webp" onChange={(event) => void selectImage(event)} />
+    </Field>
+    <Field label="Image prompt (optional)" hint="Generate an image with the configured media model.">
+      <textarea maxLength={4000} rows={3} value={imagePrompt} disabled={mediaBusy !== null}
+        onChange={(event) => setImagePrompt(event.target.value)} placeholder="For example: A Shiba Inu wearing a space helmet" />
+    </Field>
+    <button type="button" className="button secondary small fit" disabled={mediaBusy !== null || !imagePrompt.trim()}
+      onClick={() => void generateImage()}><Icon name="spark" size={16} /> {mediaBusy === "image" ? "Generating image…" : "Generate image"}</button>
+    {image && <div className="question-image-preview">
+      <Image src={image} alt="Question image preview" width={1280} height={720} unoptimized />
+      <button type="button" className="button secondary small" onClick={() => setImage("")}>Remove image</button>
+    </div>}
+    <Field label="Video prompt (optional)" hint="Video generation can take up to two minutes.">
+      <textarea maxLength={4000} rows={3} value={videoPrompt} disabled={mediaBusy !== null}
+        onChange={(event) => setVideoPrompt(event.target.value)} placeholder="For example: A kitten walking through a library" />
+    </Field>
+    <button type="button" className="button secondary small fit" disabled={mediaBusy !== null || !videoPrompt.trim()}
+      onClick={() => void generateVideo()}><Icon name="spark" size={16} /> {mediaBusy === "video" ? "Generating video…" : "Generate video"}</button>
+    {videoUrl && <div className="question-video-preview">
+      <video src={videoUrl} controls preload="metadata">Your browser cannot play this video.</video>
+      <button type="button" className="button secondary small" onClick={() => setVideoUrl("")}>Remove video</button>
+    </div>}
     <Field label="Question"><textarea required maxLength={2000} rows={3} value={question}
       onChange={(event) => setQuestion(event.target.value)} placeholder="Enter your question…" /></Field>
     <fieldset className="edit-answers">
@@ -262,7 +359,7 @@ function QuestionForm({ topics, initialTopic, initialLevel, refresh, onTopics }:
     </fieldset>
     {error && <Notice error>{error}</Notice>}
     {success && <Notice>{success}</Notice>}
-    <button className="button primary fit" disabled={busy || !levelId}><Icon name="check" size={18} /> {busy ? "Saving…" : "Save question"}</button>
+    <button className="button primary fit" disabled={busy || mediaBusy !== null || !levelId}><Icon name="check" size={18} /> {busy ? "Saving…" : "Save question"}</button>
   </form>;
 }
 

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { aiSettings, chat, chatExam, explain, explainExam } from "../../../lib/ai";
 import { browseExamQuestions, createExam, drawExam, examAttempt, examLibrary, startExam } from "../../../lib/exams";
+import { generateQuestionImage, generateQuestionVideo } from "../../../lib/media";
 import {
   assignLevel, createLevel, createQuestion, createSection, createTopic, dashboard, deleteLevel, deleteQuestion, updateLevel, updateTopic,
   deleteSection, deleteTopic, grade, importQuestions, listQuestionSections, listSections, openQuestion, play, questionList,
@@ -130,6 +131,8 @@ export async function POST(request: Request) {
       case "listQuestionSections": return json(await listQuestionSections(input));
       case "setQuestionSection": return json(await setQuestionSection(input));
       case "create": return json(await createQuestion(input.topicId, input.levelId, input.question), 201);
+      case "generateImage": return json(await generateQuestionImage(input.prompt));
+      case "generateVideo": return json(await generateQuestionVideo(input.prompt));
       case "deleteTopic": return json(await deleteTopic(input.id));
       case "deleteLevel": return json(await deleteLevel(input.topicId, input.id));
       case "deleteQuestion": return json(await deleteQuestion(input.topicId, input.id));

@@ -46,6 +46,10 @@ Back up that volume before switching databases.
 1. Add a topic, then add a level or certification, such as JLPT N1 or AWS Cloud Practitioner.
    Choose a level or certification when creating a question in **Question Bank**. Existing
    unassigned questions can be organized using **Assign a level or certification**.
+   A question can also include one optional PNG, JPEG, GIF, or WebP image up to 1 MB. The image
+   is stored with the question and is shown before its main question and answer prompt.
+   You can upload an image or generate one from an image prompt. Video prompts can generate a
+   five-second video, which is shown alongside the image before the main question.
 2. Choose optional topic, level, section, and difficulty filters. A round draws up to 5, 10 (default),
    50, or 100 matching questions at random. **Unlimited** includes every match in random order.
 3. Select your answers and choose **Reveal answers** to see the result and notes. Multiple-answer
@@ -144,6 +148,28 @@ The app reuses the server settings documented in `quiz-hub/.env.example`:
 - **OpenAI:** `OPENAI_API_KEY` and `OPENAI_MODEL`.
 - If both are configured, use the **AI provider** selector. Set `QUIZ_HUB_AI_PROVIDER` to `openai`
   or `9router` to change the default; otherwise, OpenAI is preferred when both are configured.
+
+## Question media generation
+
+Image and video generation can each use their own OpenAI-compatible API. Configure
+`QUIZ_HUB_IMAGE_API_BASE`, `QUIZ_HUB_IMAGE_API_KEY`, and `QUIZ_HUB_IMAGE_MODEL` for images, and
+the equivalent `QUIZ_HUB_VIDEO_*` settings for videos. API base URLs must end in `/v1`. A blank
+media API base/key falls back to `NINE_ROUTER_API_BASE`/`NINE_ROUTER_API_KEY`, so existing 9Router
+configuration still works. Image results are downloaded and stored with the question; video
+results retain the provider URL. Video creation polls the provider for up to two minutes and
+requests a five-second video.
+
+### OCI Object Storage
+
+To persist generated and uploaded media outside the database, set
+`QUIZ_HUB_OCI_MEDIA_WRITE_PAR_URL` to an OCI Object Storage write PAR scoped to a dedicated
+object prefix. Quiz Hub uploads images to `images/` and generated videos to `videos/` below
+`QUIZ_HUB_OCI_MEDIA_PREFIX`, then saves the resulting object URL in the question. Leave that
+prefix blank to write directly under the bucket root.
+
+Set `QUIZ_HUB_OCI_MEDIA_PUBLIC_BASE_URL` to a public/CDN URL or a read-only PAR with the same
+object root for browser playback. If it is blank, the write PAR is also saved as the display URL;
+this works, but is not safe because visitors can see a URL with write access.
 
 On the answer side, **Explain with AI** generates an English explanation and caches it by question,
 provider, model, and prompt language version. Older cache entries are retained but not reused.

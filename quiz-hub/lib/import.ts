@@ -42,7 +42,8 @@ function csvRows(source: string): unknown[] {
       throw new QuizError(`Question ${index + 1}: the correct column must list the positions of the correct answers, such as 1 or 1;3.`);
     }
     return { topic: record.topic?.trim() || undefined, level: record.level?.trim() || undefined,
-      type: record.type, question: record.question, mainQuestion: record.main_question, answers };
+      type: record.type, question: record.question, mainQuestion: record.main_question, image: record.image,
+      imagePrompt: record.image_prompt, videoPrompt: record.video_prompt, videoUrl: record.video_url, answers };
   });
 }
 

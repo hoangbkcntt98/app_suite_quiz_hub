@@ -1,4 +1,5 @@
 import { hasChatProof, issueChatProof } from "./chat-access";
+import { persistQuestionMedia } from "./object-storage";
 import { withDb, type Db } from "./storage";
 import { QUESTION_PAGE_SIZE } from "./types";
 import type {
@@ -356,26 +357,35 @@ export function assignLevel(id: number, levelId: number) {
 }
 
 async function insertQuestion({ tables, rows }: Db, topicId: number, input: QuestionInput) {
-  const [{ id }] = await rows<TopicId>(`INSERT INTO ${tables.questions}(topic_id, question, type, main_question)
-    VALUES (?, ?, ?, ?) RETURNING id`, [topicId, input.question, input.type, input.mainQuestion || null]);
+  const [{ id }] = await rows<TopicId>(`INSERT INTO ${tables.questions}(
+      topic_id, question, type, main_question, image, image_prompt, video_prompt, video_url
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`, [
+    topicId, input.question, input.type, input.mainQuestion || null, input.image || null,
+    input.imagePrompt || null, input.videoPrompt || null, input.videoUrl || null,
+  ]);
   await rows(`INSERT INTO ${tables.answers}(question_id, position, text, correct, note) VALUES
     ${input.answers.map(() => "(?, ?, ?, ?, ?)").join(", ")}`,
   input.answers.flatMap((answer, index) => [id, index + 1, answer.text, Number(answer.correct), answer.note || null]));
   return id;
 }
 
-export function createQuestion(topicId: number, levelId: number, input: QuestionInput) {
+export async function createQuestion(topicId: number, levelId: number, input: QuestionInput) {
+  const storedInput = await persistQuestionMedia(input);
   return withDb(async (db) => {
     await assertTopic(db, topicId);
     await assertLevel(db, topicId, levelId);
-    const id = await insertQuestion(db, topicId, input);
+    const id = await insertQuestion(db, topicId, storedInput);
     await linkLevel(db, id, topicId, levelId);
     return { id };
   }, true);
 }
 
-export function importQuestions(questions: (QuestionInput & { topic?: string; level?: string })[],
+export async function importQuestions(questions: (QuestionInput & { topic?: string; level?: string })[],
   defaultTopicId?: number, defaultLevelId?: number) {
+  const storedQuestions: (QuestionInput & { topic?: string; level?: string })[] = [];
+  for (const { topic, level, ...input } of questions) {
+    storedQuestions.push({ topic, level, ...await persistQuestionMedia(input) });
+  }
   return withDb(async (db) => {
     if (defaultTopicId !== undefined) await assertTopic(db, defaultTopicId);
     if (defaultLevelId !== undefined) {
@@ -386,7 +396,7 @@ export function importQuestions(questions: (QuestionInput & { topic?: string; le
     const levelIds = new Map<string, number>();
     let newTopics = 0;
     let newLevels = 0;
-    for (const [index, row] of questions.entries()) {
+    for (const [index, row] of storedQuestions.entries()) {
       let topicId = defaultTopicId;
       if (row.topic) {
         const key = topicKey(row.topic);
@@ -418,7 +428,7 @@ export function importQuestions(questions: (QuestionInput & { topic?: string; le
       }
       await linkLevel(db, await insertQuestion(db, topicId, row), topicId, levelId);
     }
-    return { count: questions.length, newTopics, newLevels };
+    return { count: storedQuestions.length, newTopics, newLevels };
   }, true);
 }
 
@@ -486,8 +496,13 @@ async function withAnswers(db: Db, items: SummaryRow[], owner = ""): Promise<Qui
       else byQuestion.set(questionId, [{ id, text }]);
     }
   }
-  const details = await db.rows<{ id: number; notes: string | null; mainQuestion: string | null; reviewedBy: string | null }>(`
-    SELECT id, notes, main_question AS "mainQuestion", reviewed_by AS "reviewedBy" FROM ${db.tables.questions} WHERE id IN (${items.map(() => "?").join(", ")})`, items.map(({ id }) => id));
+  const details = await db.rows<{
+    id: number; notes: string | null; mainQuestion: string | null; image: string | null; imagePrompt: string | null;
+    videoPrompt: string | null; videoUrl: string | null; reviewedBy: string | null;
+  }>(`
+    SELECT id, notes, main_question AS "mainQuestion", image, image_prompt AS "imagePrompt",
+      video_prompt AS "videoPrompt", video_url AS "videoUrl", reviewed_by AS "reviewedBy"
+    FROM ${db.tables.questions} WHERE id IN (${items.map(() => "?").join(", ")})`, items.map(({ id }) => id));
   const byId = new Map(details.map((row) => [row.id, row]));
   const sections = await db.rows<{ questionId: number; sectionName: string }>(`
     SELECT qs.question_id AS "questionId", s.name AS "sectionName" FROM ${db.tables.questionSections} qs
@@ -504,7 +519,9 @@ async function withAnswers(db: Db, items: SummaryRow[], owner = ""): Promise<Qui
     WHERE owner = ? AND question_id IN (${items.map(() => "?").join(", ")})`, [owner, ...items.map(({ id }) => id)]) : [];
   const commentsByQuestion = new Map(comments.map(({ questionId, comment }) => [questionId, comment]));
   return items.map((row) => ({ ...summary(row), notes: byId.get(row.id)?.notes ?? null,
-    mainQuestion: byId.get(row.id)?.mainQuestion ?? null, sections: sectionsByQuestion.get(row.id) ?? [],
+    mainQuestion: byId.get(row.id)?.mainQuestion ?? null, image: byId.get(row.id)?.image ?? null,
+    imagePrompt: byId.get(row.id)?.imagePrompt ?? null, videoPrompt: byId.get(row.id)?.videoPrompt ?? null,
+    videoUrl: byId.get(row.id)?.videoUrl ?? null, sections: sectionsByQuestion.get(row.id) ?? [],
     reviewedBy: byId.get(row.id)?.reviewedBy?.trim() || null, comment: commentsByQuestion.get(row.id) ?? null,
     answers: byQuestion.get(row.id) ?? [] }));
 }

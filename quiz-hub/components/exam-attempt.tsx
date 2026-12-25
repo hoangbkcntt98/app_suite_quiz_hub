@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AttemptCommand, AttemptView, ExamResult } from "@/lib/exam-types";
 import type { AiProvider } from "@/lib/types";
@@ -112,6 +113,8 @@ export function ExamAttempt({ initial, aiProviders, aiDefaultProvider, close }: 
     {card && <article className="panel study-card form-stack">
       <div className="study-meta"><span className="eyebrow">QUESTION {card.index + 1} / {view.count}</span><span className="tag">{card.units / 100} points</span></div>
       <div><span className="tag">{card.topic}</span> {card.section && <span className="tag level-tag">{card.section}</span>}</div>
+      {card.image && <Image className="question-image" src={card.image} alt="Question illustration" width={1280} height={720} unoptimized />}
+      {card.videoUrl && <video className="question-video" src={card.videoUrl} controls preload="metadata">Your browser cannot play this video.</video>}
       {card.mainQuestion && <details className="main-question" key={card.index}><summary>Main question</summary><p>{card.mainQuestion}</p></details>}
       <h2 className="study-question">{questionText(card.question, card.topic === "Japanese")}</h2>
       {complete ? <>

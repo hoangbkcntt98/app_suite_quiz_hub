@@ -30,7 +30,8 @@ test("draw, freeze, take and review weighted exams", async (t) => {
   const sibling = await createLevel(topicId, "Other");
   const answers = [{ text: "Yes", correct: true, note: "Graded note" }, { text: "No", correct: false }];
   const single = await createQuestion(topicId, levelId, { question: "Single", type: "single", answers });
-  const multi = await createQuestion(topicId, levelId, { question: "Multi", mainQuestion: "Passage", type: "multiple",
+  const image = "data:image/png;base64,iVBORw0KGgo=";
+  const multi = await createQuestion(topicId, levelId, { question: "Multi", mainQuestion: "Passage", image, type: "multiple",
     answers: [...answers, { text: "Also yes", correct: true }] });
   const skipped = await createQuestion(topicId, levelId, { question: "Skipped", type: "single", answers });
   const otherQuestion = await createQuestion(topicId, sibling.id, { question: "Do not draw", type: "single", answers });
@@ -79,6 +80,7 @@ test("draw, freeze, take and review weighted exams", async (t) => {
     await send({ kind: "flag", index: 0, flagged: true });
     const next = await send({ kind: "go", index: 1 });
     assert.equal(next.card?.mainQuestion, "Passage");
+    assert.equal(next.card?.image, image);
     await assert.rejects(send({ kind: "flag", index: 0, flagged: false }), /question changed/);
     await send({ kind: "answer", index: 1, selected: [next.card!.answers[0].id] });
     now += 10000;

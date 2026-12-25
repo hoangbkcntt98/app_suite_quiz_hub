@@ -5,6 +5,8 @@ export const QUESTION_PAGE_SIZE = 20;
 export const MAX_ANSWERS = 10;
 export const MAX_IMPORT_BYTES = 1024 * 1024;
 export const MAX_IMPORT_ROWS = 500;
+export const MAX_QUESTION_IMAGE_BYTES = 1024 * 1024;
+export const MAX_MEDIA_PROMPT_LENGTH = 4_000;
 export const DIFFICULTIES = ["easy", "medium", "hard"] as const;
 export const AI_PROVIDERS = ["openai", "9router"] as const;
 export const CHAT_LANGUAGES = ["en", "vi", "ja"] as const;
@@ -28,7 +30,16 @@ export type ChatMessage = { role: "user" | "assistant"; content: string };
 export type QuestionType = "single" | "multiple";
 
 export type AnswerInput = { text: string; correct: boolean; note?: string };
-export type QuestionInput = { question: string; mainQuestion?: string; type: QuestionType; answers: AnswerInput[] };
+export type QuestionInput = {
+  question: string;
+  mainQuestion?: string;
+  image?: string;
+  imagePrompt?: string;
+  videoPrompt?: string;
+  videoUrl?: string;
+  type: QuestionType;
+  answers: AnswerInput[];
+};
 
 export type TopicLevel = { id: number; name: string; count: number };
 export type SectionInput = { sectionName: string; percentage: number | null };
@@ -83,6 +94,10 @@ export function lastQuestionPageOffset(total: number) {
 export type QuizQuestion = QuestionSummary & {
   notes: string | null;
   mainQuestion: string | null;
+  image: string | null;
+  imagePrompt: string | null;
+  videoPrompt: string | null;
+  videoUrl: string | null;
   sections: string[];
   reviewedBy: string | null;
   comment: string | null;

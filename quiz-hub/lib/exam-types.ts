@@ -13,7 +13,7 @@ export type AttemptInfo = { id: number; name: string; mode: ExamMode; status: At
 export type ExamLibrary = { exams: ExamInfo[]; attempts: AttemptInfo[] };
 export type ExamAnswer = { id: number; text: string; correct?: boolean; note?: string | null };
 export type ExamCard = {
-  index: number; topic: string; section: string; question: string; mainQuestion: string | null;
+  index: number; topic: string; section: string; question: string; mainQuestion: string | null; image: string | null; videoUrl: string | null;
   type: QuestionType; units: number; selected: number[]; flagged: boolean; answers: ExamAnswer[]; chatProof?: string;
 };
 export type ExamResult = Pick<ExamCard, "index" | "question" | "units" | "flagged"> & { correct: boolean; skipped: boolean };
