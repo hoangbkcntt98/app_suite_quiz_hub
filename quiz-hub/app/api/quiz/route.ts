@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { aiSettings, chat, chatExam, explain, explainExam } from "../../../lib/ai";
+import { aiSettings, chat, chatExam, explain, explainExam, testSectionPrompt } from "../../../lib/ai";
 import { browseExamQuestions, createExam, drawExam, examAttempt, examLibrary, startExam } from "../../../lib/exams";
 import { generateQuestionImage, generateQuestionVideo } from "../../../lib/media";
 import {
   assignLevel, createLevel, createQuestion, createSection, createTopic, dashboard, deleteLevel, deleteQuestion, updateLevel, updateTopic,
   deleteSection, deleteTopic, grade, importQuestions, listQuestionSections, listSections, openQuestion, play, questionList,
   flagError, rate, review, setQuestionSection, updateSection, createStudySchedule, deleteStudySchedule, listStudySchedules, savePushSubscription,
-  saveQuestionComment, updateStudySchedule,
+  saveQuestionComment, updateStudySchedule, listSectionPrompts, saveSectionPrompt,
 } from "../../../lib/db";
 import { parseImport } from "../../../lib/import";
 import { actionInput, QuizError, validate } from "../../../lib/validation";
@@ -128,6 +128,9 @@ export async function POST(request: Request) {
       case "createSection": return json(await createSection(input.topicId, input.levelId, input), 201);
       case "updateSection": return json(await updateSection(input.topicId, input.levelId, input.id, input));
       case "deleteSection": return json(await deleteSection(input.topicId, input.levelId, input.id));
+      case "listSectionPrompts": return json(await listSectionPrompts(input.topicId, input.levelId));
+      case "saveSectionPrompt": return json(await saveSectionPrompt(input.topicId, input.levelId, input.sectionId, input.prompt));
+      case "testSectionPrompt": return json(await testSectionPrompt(input.prompt));
       case "listQuestionSections": return json(await listQuestionSections(input));
       case "setQuestionSection": return json(await setQuestionSection(input));
       case "create": return json(await createQuestion(input.topicId, input.levelId, input.question), 201);

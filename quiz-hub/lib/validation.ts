@@ -2,7 +2,8 @@ import { z } from "zod";
 import { MAX_EXAM_MINUTES, MAX_EXAM_QUESTIONS, MAX_POINT_UNITS } from "./exam-types";
 import {
   AI_PROVIDERS, CHAT_LANGUAGES, CHAT_HISTORY_TURNS, CHAT_REPLY_LIMIT, CHAT_USER_LIMIT, DIFFICULTIES,
-  GRADE_BATCH_SIZE, MAX_ANSWERS, MAX_COMMENT_LENGTH, MAX_MEDIA_PROMPT_LENGTH, MAX_QUESTION_IMAGE_BYTES, MAX_REVIEW_QUESTIONS, PLAY_COUNTS, STUDY_FREQUENCIES,
+  GRADE_BATCH_SIZE, MAX_ANSWERS, MAX_COMMENT_LENGTH, MAX_MEDIA_PROMPT_LENGTH, MAX_QUESTION_IMAGE_BYTES, MAX_REVIEW_QUESTIONS,
+  MAX_SECTION_PROMPT_LENGTH, PLAY_COUNTS, STUDY_FREQUENCIES,
 } from "./types";
 
 export class QuizError extends Error {
@@ -20,6 +21,8 @@ const sectionFields = {
     .max(100, "Enter a percentage from 0 to 100.").nullable().default(null),
 };
 const sectionParent = { topicId: id, levelId: id };
+const sectionPrompt = z.string().trim().max(MAX_SECTION_PROMPT_LENGTH,
+  `Prompts must be ${MAX_SECTION_PROMPT_LENGTH.toLocaleString("en-US")} characters or fewer.`);
 const confirmed = z.literal(true, "Confirm the deletion before continuing.");
 const difficulty = z.enum(DIFFICULTIES);
 const studyScheduleInput = z.object({
@@ -130,6 +133,9 @@ export const actionInput = z.discriminatedUnion("action", [
   z.object({ action: z.literal("createSection"), ...sectionParent, ...sectionFields }),
   z.object({ action: z.literal("updateSection"), ...sectionParent, id, ...sectionFields }),
   z.object({ action: z.literal("deleteSection"), ...sectionParent, id, confirmed }),
+  z.object({ action: z.literal("listSectionPrompts"), ...sectionParent }),
+  z.object({ action: z.literal("saveSectionPrompt"), ...sectionParent, sectionId: id, prompt: sectionPrompt }),
+  z.strictObject({ action: z.literal("testSectionPrompt"), prompt: sectionPrompt.min(1, "Enter a prompt to test.") }),
   z.object({ action: z.literal("listQuestionSections"), ...sectionParent, questionId: id }),
   z.object({ action: z.literal("setQuestionSection"), ...sectionParent, questionId: id, sectionId: id, assigned: z.boolean() }),
   z.object({ action: z.literal("create"), topicId: id, levelId: id, question: questionInput }),

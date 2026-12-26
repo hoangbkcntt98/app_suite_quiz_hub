@@ -95,8 +95,8 @@ test("question media uploads to OCI PAR storage when configured", async (t) => {
       type: "single", question: "Question", image: "data:image/png;base64,iVBORw==",
       videoUrl: "https://provider.example/video.mp4",
       answers: [{ text: "Yes", correct: true }, { text: "No", correct: false }],
-    });
-    assert.match(result.image ?? "", /^https:\/\/cdn\.example\/media\/quiz-hub\/images\/.+\.png$/u);
+    }, 42);
+    assert.equal(result.image, "https://cdn.example/media/quiz-hub/images/question-42.png");
     assert.match(result.videoUrl ?? "", /^https:\/\/cdn\.example\/media\/quiz-hub\/videos\/.+\.mp4$/u);
     assert.equal(calls.filter((call) => call.init.method === "PUT").length, 2);
     assert.deepEqual(calls[0].init.headers, { "Content-Type": "image/png", "Content-Length": "4" });
@@ -121,9 +121,9 @@ test("OCI media storage supports the bucket root when no prefix is set", async (
     const result = await persistQuestionMedia({
       type: "single", question: "Question", image: "data:image/png;base64,iVBORw==",
       answers: [{ text: "Yes", correct: true }, { text: "No", correct: false }],
-    });
-    assert.match(result.image ?? "", /^https:\/\/cdn\.example\/media\/images\/.+\.png$/u);
-    assert.match(calls[0], /^https:\/\/object\.example\/p\/write\/n\/ns\/b\/media\/o\/images\/.+\.png$/u);
+    }, 43);
+    assert.equal(result.image, "https://cdn.example/media/images/question-43.png");
+    assert.equal(calls[0], "https://object.example/p/write/n/ns/b/media/o/images/question-43.png");
   } finally {
     process.env.QUIZ_HUB_OCI_MEDIA_WRITE_PAR_URL = "";
     process.env.QUIZ_HUB_OCI_MEDIA_PUBLIC_BASE_URL = "";

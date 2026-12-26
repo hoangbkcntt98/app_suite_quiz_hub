@@ -4,10 +4,11 @@ import Image from "next/image";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   DIFFICULTIES, MAX_ANSWERS, MAX_IMPORT_BYTES, MAX_QUESTION_IMAGE_BYTES, MAX_REVIEW_QUESTIONS, QUESTION_PAGE_SIZE, lastQuestionPageOffset,
-  type AnswerInput, type Difficulty, type QuestionPage, type QuestionSummary, type QuestionType, type Topic, type TopicLevel,
+  type AnswerInput, type Difficulty, type QuestionPage, type QuestionSummary, type QuestionType, type SectionPrompt, type Topic, type TopicLevel,
 } from "@/lib/types";
 import { LevelSections } from "./level-sections";
 import { QuestionSectionEditor } from "./question-sections";
+import { BrowsePrompt, SectionPromptEditor, TestPrompt } from "./section-prompts";
 import {
   api, basePath, Bookmark, countLabel, DeleteButton, Empty, errorMessage, Field, Icon, labels, letters, levelFilter, LevelSelect, Notice, SectionHeading,
   validLevel, type DeleteControls,
@@ -177,13 +178,14 @@ function readImage(file: File) {
   });
 }
 
-function QuestionForm({ topics, initialTopic, initialLevel, refresh, onTopics }: {
-  topics: Topic[]; initialTopic: string; initialLevel: string; refresh: () => void; onTopics: () => void;
+function QuestionForm({ topics, initialTopic, initialLevel, refresh, onTopics, editingPrompts }: {
+  topics: Topic[]; initialTopic: string; initialLevel: string; refresh: () => void; onTopics: () => void; editingPrompts: boolean;
 }) {
   const [selectedTopic, setTopicId] = useState(initialTopic);
   const [levelId, setLevelId] = useState(initialLevel);
   const [type, setType] = useState<QuestionType>("single");
   const [question, setQuestion] = useState("");
+  const [writingPrompt, setWritingPrompt] = useState<SectionPrompt | null>(null);
   const [mainQuestion, setMainQuestion] = useState("");
   const [image, setImage] = useState("");
   const [imagePrompt, setImagePrompt] = useState("");
@@ -217,6 +219,7 @@ function QuestionForm({ topics, initialTopic, initialLevel, refresh, onTopics }:
           videoPrompt: videoPrompt || undefined, videoUrl: videoUrl || undefined, answers },
       });
       setQuestion("");
+      setWritingPrompt(null);
       setMainQuestion("");
       setImage("");
       setImagePrompt("");
@@ -286,7 +289,7 @@ function QuestionForm({ topics, initialTopic, initialLevel, refresh, onTopics }:
     <button className="button secondary" onClick={onTopics}>Go to topics <Icon name="arrowRight" size={17} /></button>
   </Empty>;
 
-  return <form className="form-stack" onSubmit={save}>
+  const classification = <>
     <div className="field-grid">
       <Field label="Topic"><select value={topicId} onChange={(event) => { setTopicId(event.target.value); setLevelId(""); }} required>
         <option value="" disabled>Select a topic</option>
@@ -297,6 +300,26 @@ function QuestionForm({ topics, initialTopic, initialLevel, refresh, onTopics }:
     </div>
     {!topic?.levels.length && <p className="play-hint">This topic has no levels or certifications yet.{" "}
       <button className="inline-link" type="button" onClick={onTopics}>Add one in Topics</button></p>}
+  </>;
+  if (editingPrompts) return <div className="form-stack">
+    {classification}
+    {activeLevel
+      ? <SectionPromptEditor key={`${topicId}:${activeLevel}`} topics={topics} topicId={Number(topicId)} levelId={Number(activeLevel)} onTopics={onTopics} />
+      : !!topic?.levels.length && <p className="muted">Choose a level or certification to edit its section prompts.</p>}
+  </div>;
+
+  return <form className="form-stack" onSubmit={save}>
+    {classification}
+    <div className="form-stack tight">
+      <BrowsePrompt topics={topics} topicId={Number(topicId)} levelId={Number(activeLevel)} onPick={setWritingPrompt} disabled={busy} />
+      {writingPrompt && <>
+        <Field label={`Writing prompt: ${writingPrompt.sectionName}`} hint="For reference only. Not included in the saved question.">
+          <textarea readOnly rows={4} value={writingPrompt.prompt} />
+        </Field>
+        <TestPrompt key={writingPrompt.id} prompt={writingPrompt.prompt} />
+        <button type="button" className="inline-link fit" onClick={() => setWritingPrompt(null)}>Remove from draft</button>
+      </>}
+    </div>
     <Field label="Question type"><select value={type} onChange={(event) => {
         const next = event.target.value as QuestionType;
         setType(next);
@@ -436,7 +459,7 @@ function ImportForm({ topics, initialTopic, initialLevel, refresh }: {
   </form>;
 }
 
-export type BankMode = "create" | "import" | "sections";
+export type BankMode = "create" | "prompts" | "import" | "sections";
 
 export function BankPanel({ topics, defaultTopic, defaultLevel, initialMode, version, refresh, open, onTopics, deletion }: {
   topics: Topic[]; defaultTopic: string; defaultLevel: string; initialMode: BankMode; version: number; refresh: () => void;
@@ -449,10 +472,12 @@ export function BankPanel({ topics, defaultTopic, defaultLevel, initialMode, ver
       <section className="panel">
         <div className="segmented" aria-label="Question Bank tools">
           <button type="button" aria-pressed={mode === "create"} onClick={() => setMode("create")}><Icon name="plus" size={16} /> Create a question</button>
+          <button type="button" aria-pressed={mode === "prompts"} onClick={() => setMode("prompts")}><Icon name="file" size={16} /> Create Prompt For Section</button>
           <button type="button" aria-pressed={mode === "import"} onClick={() => setMode("import")}><Icon name="upload" size={16} /> Import from a file</button>
           <button type="button" aria-pressed={mode === "sections"} onClick={() => setMode("sections")}><Icon name="bank" size={16} /> Section assignments</button>
         </div>
-        {mode === "create" ? <QuestionForm topics={topics} initialTopic={defaultTopic} initialLevel={defaultLevel} refresh={refresh} onTopics={onTopics} />
+        {mode === "create" || mode === "prompts" ? <QuestionForm topics={topics} initialTopic={defaultTopic} initialLevel={defaultLevel}
+          refresh={refresh} onTopics={onTopics} editingPrompts={mode === "prompts"} />
           : mode === "import" ? <ImportForm topics={topics} initialTopic={defaultTopic} initialLevel={defaultLevel} refresh={refresh} />
             : <p className="muted">Find a question in Saved questions and open <strong>Manage section assignments</strong>. A question can belong to several sections in its level or certification.</p>}
       </section>

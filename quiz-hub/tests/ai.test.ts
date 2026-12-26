@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { GET, POST } from "../app/api/quiz/route";
 import { createLevel, createQuestion, createSection, createTopic, deleteQuestion, getExplanation, importQuestions, saveExplanation, setQuestionSection } from "../lib/db";
 import { parseImport } from "../lib/import";
-import { CHAT_HISTORY_TURNS, CHAT_REPLY_LIMIT, CHAT_USER_LIMIT, type ChatMessage, type QuizQuestion, type Result } from "../lib/types";
+import { CHAT_HISTORY_TURNS, CHAT_REPLY_LIMIT, CHAT_USER_LIMIT, MAX_SECTION_PROMPT_LENGTH, type ChatMessage, type QuizQuestion, type Result } from "../lib/types";
 import { actionInput, QuizError, validate } from "../lib/validation";
 import { explain } from "../lib/ai";
 
@@ -56,6 +56,58 @@ async function body(response: Response, status: number) {
   assert.equal(response.status, status, JSON.stringify(value));
   return value;
 }
+
+test("prompt preview validates the draft, runs it on the default provider, and does not add questions", async (t) => {
+  const prompt = "Write one question.\nReturn JSON.";
+  const preview = { action: "testSectionPrompt", prompt };
+  const output = '{"question":"Which option fits?"}';
+  const before = (await body(await GET(), 200)).totals;
+  let fail = false;
+  const fetch = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    const payload = JSON.parse(String(init.body));
+    if (fail) return new Response(null, { status: 503 });
+    if (url === "https://api.openai.com/v1/responses") {
+      assert.equal(payload.input, prompt);
+      return Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: output }] }] });
+    }
+    assert.equal(url, "https://example.invalid/v1/chat/completions");
+    assert.deepEqual(payload.messages.at(-1), { role: "user", content: prompt });
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: output } }] });
+  });
+  for (const invalid of [" ", "x".repeat(MAX_SECTION_PROMPT_LENGTH + 1), null]) {
+    await body(await post({ ...preview, prompt: invalid }), 400);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+  const preferred = process.env.QUIZ_HUB_AI_PROVIDER;
+  t.after(() => { process.env.QUIZ_HUB_AI_PROVIDER = preferred; });
+  for (const provider of ["openai", "9router"]) {
+    process.env.QUIZ_HUB_AI_PROVIDER = provider;
+    assert.deepEqual(await body(await post(preview), 200), { output });
+    assert.equal(fetch.mock.calls.at(-1)?.arguments[0], provider === "openai"
+      ? "https://api.openai.com/v1/responses" : "https://example.invalid/v1/chat/completions");
+  }
+  fail = true;
+  await body(await post(preview), 502);
+  assert.deepEqual((await body(await GET(), 200)).totals, before);
+});
+
+test("prompt previews use a longer deadline and report a timeout even while reading the response", async (t) => {
+  const request = { action: "testSectionPrompt", prompt: "Draft a practice quiz." };
+  const controller = new AbortController();
+  const deadline = t.mock.method(AbortSignal, "timeout", () => controller.signal);
+  t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
+    assert.equal(options.signal, controller.signal);
+    return new Response(new ReadableStream({
+      pull(stream) {
+        controller.abort(new DOMException("Deadline exceeded", "TimeoutError"));
+        stream.error(controller.signal.reason);
+      },
+    }));
+  });
+  const { error } = await body(await post(request), 504);
+  assert.equal(deadline.mock.calls[0].arguments[0], 55_000);
+  assert.match(error, /55 seconds.*fewer questions/iu);
+});
 
 test("chat rejects unexpected fields, roles, ordering, and oversized input", () => {
   const history = Array.from({ length: CHAT_HISTORY_TURNS }, () => [user("Why?"), assistant("Because...")]).flat();

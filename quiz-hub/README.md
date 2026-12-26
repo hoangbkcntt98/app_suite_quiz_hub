@@ -69,6 +69,15 @@ uncheck sections to add or remove links. A question can belong to several sectio
 Unlinking or deleting a section keeps the question. Moving a question to a different level
 or certification removes its old section links.
 
+In **Question Bank > Create Prompt For Section**, choose a topic and level or certification.
+Each existing section has its own optional question-writing prompt. Save edits per section;
+clear a prompt and save to remove it. Saving a prompt does not generate questions.
+Use **Browse Prompt** to preview a saved prompt from any topic and level. Choose **Use prompt**
+to copy it into a section draft, or display it as a writing reference in **Create a question**.
+The source prompt stays unchanged.
+Click **Test Prompt** to send the current text (including unsaved edits) to the configured
+default AI provider and see its output. Testing does not save the prompt or add questions.
+
 In **Play**, select a level or certification with sections to choose a specific section.
 **All sections** keeps the normal round behavior, including questions without section
 assignments. Review does not use sections.

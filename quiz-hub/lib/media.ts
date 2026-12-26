@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { z } from "zod";
-import { storeGeneratedImage, storeGeneratedVideo } from "./object-storage";
+import { storeGeneratedVideo } from "./object-storage";
 import { MAX_QUESTION_IMAGE_BYTES } from "./types";
 import { QuizError } from "./validation";
 
@@ -135,8 +135,9 @@ export function generateQuestionImage(prompt: string) {
     const result = imageResponse.safeParse(await response.json().catch(() => null));
     const image = result.data?.data[0];
     if (!image) throw new QuizError("The image provider did not return an image. Please try again.", 502);
-    if (image.b64_json) return { image: await storeGeneratedImage(imageFromBase64(image.b64_json)) };
-    if (image.url) return { image: await storeGeneratedImage(await downloadImage(image.url)) };
+    // Keep the preview inline until the question has an ID for its storage key.
+    if (image.b64_json) return { image: imageFromBase64(image.b64_json) };
+    if (image.url) return { image: await downloadImage(image.url) };
     throw new QuizError("The image provider did not return an image. Please try again.", 502);
   });
 }

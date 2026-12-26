@@ -79,8 +79,9 @@ async function readLimited(response: Response, maxBytes: number) {
   return Buffer.concat(chunks, size);
 }
 
-async function upload(settings: ObjectStorage, type: "images" | "videos", bytes: Uint8Array, contentType: string, extension: string) {
-  const key = `${settings.prefix ? `${settings.prefix}/` : ""}${type}/${randomUUID()}.${extension}`;
+async function upload(settings: ObjectStorage, type: "images" | "videos", bytes: Uint8Array, contentType: string, extension: string,
+  name: string = randomUUID()) {
+  const key = `${settings.prefix ? `${settings.prefix}/` : ""}${type}/${name}.${extension}`;
   const url = objectUrl(settings.writeBase, key);
   let response: Response;
   try {
@@ -102,14 +103,14 @@ async function upload(settings: ObjectStorage, type: "images" | "videos", bytes:
   return objectUrl(settings.publicBase, key);
 }
 
-export async function storeGeneratedImage(image: string) {
+export async function storeGeneratedImage(image: string, questionId: number) {
   const settings = objectStorage();
   if (!settings) return image;
   const match = imageDataUrl.exec(image);
   if (!match) throw new QuizError("The generated image is invalid.", 502);
   const bytes = Buffer.from(match[2], "base64");
   if (!bytes.length || bytes.length > MAX_QUESTION_IMAGE_BYTES) throw new QuizError("The generated image is larger than 1 MB.", 502);
-  return upload(settings, "images", bytes, match[1], imageExtensions[match[1]]);
+  return upload(settings, "images", bytes, match[1], imageExtensions[match[1]], `question-${questionId}`);
 }
 
 function videoExtension(contentType: string, source: URL) {
@@ -142,8 +143,8 @@ export async function storeGeneratedVideo(videoUrl: string) {
   return upload(settings, "videos", await readLimited(response, MAX_VIDEO_BYTES), contentType, videoExtension(contentType, source));
 }
 
-export async function persistQuestionMedia(input: QuestionInput): Promise<QuestionInput> {
-  const image = input.image?.startsWith("data:image/") ? await storeGeneratedImage(input.image) : input.image;
+export async function persistQuestionMedia(input: QuestionInput, questionId: number): Promise<QuestionInput> {
+  const image = input.image?.startsWith("data:image/") ? await storeGeneratedImage(input.image, questionId) : input.image;
   const videoUrl = input.videoUrl ? await storeGeneratedVideo(input.videoUrl) : input.videoUrl;
   return { ...input, image, videoUrl };
 }

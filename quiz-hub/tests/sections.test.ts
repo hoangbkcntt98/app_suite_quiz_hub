@@ -8,7 +8,7 @@ import { Pool } from "pg";
 import { POST } from "../app/api/quiz/route";
 import { checkDb, createQuestion, getExplanation, openQuestion, play } from "../lib/db";
 import { withDb } from "../lib/storage";
-import type { LevelSection } from "../lib/types";
+import { MAX_SECTION_PROMPT_LENGTH, type LevelSection, type SectionPrompt } from "../lib/types";
 import { actionInput, QuizError, validate } from "../lib/validation";
 
 // Never use a configured database. Install this pre-Sections fixture before the first app request.
@@ -103,6 +103,7 @@ test("SQLite upgrades an old schema, scopes section CRUD, and cascades only owne
       ["table", "question_comments"], ["index", "question_comments_question_idx"], ["index", "question_levels_scope_idx"],
       ["table", "question_sections"], ["index", "question_sections_section_idx"],
       ["index", "questions_error_flag_idx"],
+      ["table", "section_generation_prompts"],
       ["index", "sqlite_autoindex_exam_items_1"], ["index", "sqlite_autoindex_push_subscriptions_1"],
       ["index", "sqlite_autoindex_question_comments_1"], ["index", "sqlite_autoindex_question_sections_1"],
       ["table", "study_schedules"], ["index", "study_schedules_owner_idx"],
@@ -169,6 +170,30 @@ test("SQLite upgrades an old schema, scopes section CRUD, and cascades only owne
     assert.deepEqual(await list(other), [otherSection]);
   });
 
+  await t.test("section prompts persist independently and reject writes outside their section scope", async () => {
+    const prompts = (scope = parent) => post<SectionPrompt[]>({ action: "listSectionPrompts", ...scope });
+    const set = (sectionId: number, prompt: string, scope = parent, status = 200) =>
+      post({ action: "saveSectionPrompt", ...scope, sectionId, prompt }, status);
+    assert.deepEqual(await prompts(), (await list()).map((section) => ({ ...section, prompt: "" })));
+    await set(first.id, "  Draft questions.\nInclude examples.  ");
+    await set(siblingSection.id, "Sibling instructions", sibling);
+    await set(first.id, "Wrong level", sibling, 404);
+    await set(first.id, "Wrong topic", { ...parent, topicId: other.topicId }, 404);
+    await set(first.id, "x".repeat(MAX_SECTION_PROMPT_LENGTH + 1), parent, 400);
+    closeAppConnection();
+    assert.equal((await prompts()).find(({ id }) => id === first.id)?.prompt, "Draft questions.\nInclude examples.");
+    await set(first.id, "Revised");
+    assert.equal((await prompts())[0].prompt, "Revised");
+    await set(first.id, "   ");
+    assert.equal((await prompts())[0].prompt, "");
+    const temporary = await create("Temporary");
+    await set(temporary.id, "Temporary prompt");
+    await post({ action: "deleteSection", ...parent, id: temporary.id, confirmed: true });
+    assert.deepEqual(fixture.prepare("SELECT section_id FROM section_generation_prompts").all().map(({ section_id }) => section_id),
+      [siblingSection.id]);
+    assert.equal((await prompts(sibling))[0].prompt, "Sibling instructions");
+  });
+
   await t.test("deleting a question leaves sections alone; deleting a level or topic cleans up its sections", async () => {
     const question = await createQuestion(parent.topicId, parent.levelId, {
       question: "Temporary question", type: "single",
@@ -216,6 +241,7 @@ test("PostgreSQL startup submits the additive DDL under the existing schema lock
   ]);
   assert.deepEqual(queries[1], { sql: "SELECT pg_advisory_xact_lock(hashtext($1))", values: ["quiz-hub:synthetic"] });
   const ddl = queries[2].sql;
+  assert.match(ddl, /CREATE TABLE IF NOT EXISTS "synthetic"\.quiz_hub_section_generation_prompts \(\s*section_id INTEGER PRIMARY KEY REFERENCES "synthetic"\.quiz_hub_level_sections\(id\) ON DELETE CASCADE/u);
   assert.match(ddl, /CREATE TABLE IF NOT EXISTS "synthetic"\.quiz_hub_level_sections \(/u);
   assert.match(ddl, /percentage DOUBLE PRECISION CHECK\(percentage BETWEEN 0 AND 100\)/u);
   assert.match(ddl, /FOREIGN KEY \(level_id, topic_id\) REFERENCES "synthetic"\.quiz_hub_topic_levels\(id, topic_id\) ON DELETE CASCADE/u);

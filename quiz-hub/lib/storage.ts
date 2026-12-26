@@ -2,11 +2,12 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { Pool, type PoolClient } from "pg";
+import { MAX_SECTION_PROMPT_LENGTH } from "./types";
 
 type Tables = {
   topics: string; levels: string; sections: string; questions: string; questionLevels: string; questionSections: string;
   answers: string; explanations: string; exams: string; examItems: string; attempts: string;
-  studySchedules: string; pushSubscriptions: string; questionComments: string;
+  studySchedules: string; pushSubscriptions: string; questionComments: string; sectionPrompts: string;
 };
 
 export type Db = {
@@ -27,6 +28,7 @@ const sqliteTables: Tables = {
   questionSections: "question_sections", answers: "answers", explanations: "explanations",
   exams: "exams", examItems: "exam_items", attempts: "exam_attempts",
   studySchedules: "study_schedules", pushSubscriptions: "push_subscriptions", questionComments: "question_comments",
+  sectionPrompts: "section_generation_prompts",
 };
 
 function schemaSql(tables: Tables, postgres: boolean) {
@@ -75,6 +77,10 @@ function schemaSql(tables: Tables, postgres: boolean) {
     CREATE INDEX IF NOT EXISTS ${indexPrefix}question_levels_level_idx ON ${questionLevels}(level_id, topic_id);
     CREATE UNIQUE INDEX IF NOT EXISTS ${indexPrefix}question_levels_scope_idx ON ${questionLevels}(question_id, topic_id, level_id);
     CREATE UNIQUE INDEX IF NOT EXISTS ${indexPrefix}level_sections_scope_idx ON ${sections}(id, topic_id, level_id);
+    CREATE TABLE IF NOT EXISTS ${tables.sectionPrompts} (
+      section_id INTEGER PRIMARY KEY REFERENCES ${sections}(id) ON DELETE CASCADE,
+      prompt TEXT NOT NULL CHECK(length(prompt) <= ${MAX_SECTION_PROMPT_LENGTH})
+    ) ${strict};
     CREATE TABLE IF NOT EXISTS ${questionSections} (
       question_id INTEGER NOT NULL, section_id INTEGER NOT NULL, topic_id INTEGER NOT NULL, level_id INTEGER NOT NULL,
       PRIMARY KEY(question_id, section_id),
@@ -206,6 +212,7 @@ function postgres(url: string): Postgres {
     studySchedules: `"${schema}".quiz_hub_study_schedules`,
     pushSubscriptions: `"${schema}".quiz_hub_push_subscriptions`,
     questionComments: `"${schema}".quiz_hub_question_comments`,
+    sectionPrompts: `"${schema}".quiz_hub_section_generation_prompts`,
   };
   return cache.quizHubPostgres = { pool, tables, schema };
 }

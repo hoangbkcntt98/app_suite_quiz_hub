@@ -4,7 +4,7 @@ import { withDb, type Db } from "./storage";
 import { QUESTION_PAGE_SIZE } from "./types";
 import type {
   Dashboard, Difficulty, LevelSection, PlayOptions, QuestionInput, QuestionPage, QuestionSection, QuestionSummary, QuestionType,
-  QuizQuestion, Result, SectionInput, StudyStatus, Submission, TopicLevel, StudySchedule,
+  QuizQuestion, Result, SectionInput, SectionPrompt, StudyStatus, Submission, TopicLevel, StudySchedule,
 } from "./types";
 import { QuizError } from "./validation";
 
@@ -247,6 +247,33 @@ export function deleteSection(topicId: number, levelId: number, id: number) {
   });
 }
 
+export function listSectionPrompts(topicId: number, levelId: number): Promise<SectionPrompt[]> {
+  return withDb(async ({ rows, tables }) => {
+    const sections = await rows<SectionPrompt | { id: null; sectionName: null; percentage: null; prompt: null }>(`
+      SELECT s.id, s.name AS "sectionName", s.percentage, COALESCE(p.prompt, '') AS prompt
+      FROM ${tables.levels} l
+      LEFT JOIN ${tables.sections} s ON s.topic_id = l.topic_id AND s.level_id = l.id
+      LEFT JOIN ${tables.sectionPrompts} p ON p.section_id = s.id
+      WHERE l.topic_id = ? AND l.id = ? ORDER BY s.name_key, s.id`, [topicId, levelId]);
+    if (!sections.length) throw missingSectionParent();
+    return sections.filter((section) => section.id !== null);
+  });
+}
+
+export function saveSectionPrompt(topicId: number, levelId: number, sectionId: number, prompt: string) {
+  return withDb(async (db) => {
+    const { rows, tables } = db;
+    await assertSection(db, topicId, levelId, sectionId, true);
+    if (!prompt) {
+      await rows(`DELETE FROM ${tables.sectionPrompts} WHERE section_id = ?`, [sectionId]);
+    } else {
+      await rows(`INSERT INTO ${tables.sectionPrompts}(section_id, prompt) VALUES (?, ?)
+        ON CONFLICT(section_id) DO UPDATE SET prompt = excluded.prompt`, [sectionId, prompt]);
+    }
+    return { sectionId, prompt };
+  }, true);
+}
+
 type QuestionSectionScope = { topicId: number; levelId: number; questionId: number };
 const assignmentScope = "question_id = ? AND topic_id = ? AND level_id = ?";
 const missingAssignment = () => new QuizError("Question not assigned to the selected topic and level or certification.", 404);
@@ -370,11 +397,13 @@ async function insertQuestion({ tables, rows }: Db, topicId: number, input: Ques
 }
 
 export async function createQuestion(topicId: number, levelId: number, input: QuestionInput) {
-  const storedInput = await persistQuestionMedia(input);
   return withDb(async (db) => {
     await assertTopic(db, topicId);
     await assertLevel(db, topicId, levelId);
-    const id = await insertQuestion(db, topicId, storedInput);
+    const id = await insertQuestion(db, topicId, input);
+    const storedInput = await persistQuestionMedia(input, id);
+    await db.rows(`UPDATE ${db.tables.questions} SET image = ?, video_url = ? WHERE id = ?`,
+      [storedInput.image || null, storedInput.videoUrl || null, id]);
     await linkLevel(db, id, topicId, levelId);
     return { id };
   }, true);
@@ -382,10 +411,6 @@ export async function createQuestion(topicId: number, levelId: number, input: Qu
 
 export async function importQuestions(questions: (QuestionInput & { topic?: string; level?: string })[],
   defaultTopicId?: number, defaultLevelId?: number) {
-  const storedQuestions: (QuestionInput & { topic?: string; level?: string })[] = [];
-  for (const { topic, level, ...input } of questions) {
-    storedQuestions.push({ topic, level, ...await persistQuestionMedia(input) });
-  }
   return withDb(async (db) => {
     if (defaultTopicId !== undefined) await assertTopic(db, defaultTopicId);
     if (defaultLevelId !== undefined) {
@@ -396,7 +421,7 @@ export async function importQuestions(questions: (QuestionInput & { topic?: stri
     const levelIds = new Map<string, number>();
     let newTopics = 0;
     let newLevels = 0;
-    for (const [index, row] of storedQuestions.entries()) {
+    for (const [index, row] of questions.entries()) {
       let topicId = defaultTopicId;
       if (row.topic) {
         const key = topicKey(row.topic);
@@ -426,9 +451,13 @@ export async function importQuestions(questions: (QuestionInput & { topic?: stri
       if (levelId === undefined) {
         throw new QuizError(`Question ${index + 1}: provide a level or select a default level or certification for this topic.`);
       }
-      await linkLevel(db, await insertQuestion(db, topicId, row), topicId, levelId);
+      const id = await insertQuestion(db, topicId, row);
+      const storedInput = await persistQuestionMedia(row, id);
+      await db.rows(`UPDATE ${db.tables.questions} SET image = ?, video_url = ? WHERE id = ?`,
+        [storedInput.image || null, storedInput.videoUrl || null, id]);
+      await linkLevel(db, id, topicId, levelId);
     }
-    return { count: storedQuestions.length, newTopics, newLevels };
+    return { count: questions.length, newTopics, newLevels };
   }, true);
 }
 
